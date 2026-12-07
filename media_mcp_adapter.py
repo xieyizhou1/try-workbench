@@ -1,0 +1,221 @@
+"""Image generation through the remote media creation MCP service."""
+import io
+import json
+import math
+import os
+from itertools import count
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+from uuid import uuid4
+
+import requests
+from dotenv import dotenv_values
+from PIL import Image, ImageOps
+
+MEDIA_PROVIDER = "media-mcp"
+MEDIA_MODEL = "wan2.7-image"
+MEDIA_MAX_GARMENTS = 8
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+
+
+class MediaMcpError(RuntimeError):
+    def __init__(self, message, *, status_code=502):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class MediaMcp:
+    def __init__(self, session: requests.Session, endpoint: str, token: str):
+        self.session = session
+        self.endpoint = endpoint
+        self.request_ids = count(1)
+        self.session.headers.update({
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json, text/event-stream",
+        })
+
+    def connect(self):
+        result = self.rpc("initialize", {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "OpenTryOn", "version": "1.0"},
+        })
+        self.session.headers["MCP-Protocol-Version"] = result["protocolVersion"]
+        self.rpc("notifications/initialized", notification=True)
+
+    def rpc(self, method, params=None, *, notification=False, read_timeout=30):
+        request = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            request["params"] = params
+        if not notification:
+            request["id"] = next(self.request_ids)
+
+        with self.session.post(
+            self.endpoint, json=request, timeout=(10, read_timeout),
+            allow_redirects=False, stream=True,
+        ) as response:
+            _check_status(response, method)
+            if session_id := response.headers.get("Mcp-Session-Id"):
+                self.session.headers["Mcp-Session-Id"] = session_id
+            if notification:
+                return {}
+            if "text/event-stream" in response.headers.get("Content-Type", ""):
+                message = self._read_event(response, request["id"])
+            else:
+                message = response.json()
+
+        if "error" in message:
+            raise MediaMcpError(f"Media MCP rejected {method} (code {message['error'].get('code', 'unknown')}).")
+        return message["result"]
+
+    @staticmethod
+    def _read_event(response, request_id):
+        data = []
+        for line in response.iter_lines():
+            if line.startswith(b"data:"):
+                data.append(line[5:].lstrip(b" "))
+                continue
+            if not line and data:
+                message = json.loads(b"\n".join(data))
+                if message.get("id") == request_id:
+                    return message
+                data.clear()
+        raise MediaMcpError("Media MCP closed the stream before returning a result.")
+
+    def call_tool(self, name, arguments, *, read_timeout=30):
+        result = self.rpc("tools/call", {"name": name, "arguments": arguments}, read_timeout=read_timeout)
+        if result.get("isError"):
+            if any("model_operation_not_authorized" in item.get("text", "") for item in result.get("content", [])):
+                raise MediaMcpError(f"This Media MCP credential is not authorized to use {MEDIA_MODEL}.")
+            raise MediaMcpError(f"Media MCP tool {name} returned an error.")
+        if isinstance(result.get("structuredContent"), dict):
+            return result["structuredContent"]
+        for item in result.get("content", []):
+            if item.get("type") == "text":
+                data = json.loads(item["text"])
+                if isinstance(data, dict):
+                    return data
+        raise MediaMcpError(f"Media MCP tool {name} did not return a structured result.")
+
+    def upload_image(self, filename, image_bytes, mime_type):
+        # The MCP and multipart endpoints are siblings under the same deployment prefix.
+        url = urljoin(self.endpoint, "uploads")
+        with self.session.post(
+            url, data={"kind": "image"}, files={"file": (filename, image_bytes, mime_type)},
+            timeout=(10, 120), allow_redirects=False,
+        ) as response:
+            _check_status(response, "image upload")
+            return response.json()["asset_id"]
+
+
+def _check_status(response, action):
+    if not 200 <= response.status_code < 300:
+        raise MediaMcpError(f"Media MCP {action} returned HTTP {response.status_code}.")
+
+
+def _get_image_url(result):
+    status = result.get("status", "")
+    task_id = result.get("id") or result.get("task_id")
+    reference = f"（任务 {task_id}）" if task_id else ""
+    if status in {"SUBMISSION_REJECTED", "FAILED", "REJECTED", "CANCELED", "CANCELLED"}:
+        code = result.get("error", "")
+        if code == "Throttling.AllocationQuota":
+            raise MediaMcpError(
+                f"万相生成被上游拒绝：当前分配的额度达到限制（Throttling.AllocationQuota）。{reference}",
+                status_code=429,
+            )
+        raise MediaMcpError(f"媒体 MCP 生成失败：{code or status}。{reference}")
+    url = result.get("image_url") or result.get("url")
+    if isinstance(url, str):
+        return url
+    for url in result.get("image_urls") or []:
+        if isinstance(url, str) and url:
+            return url
+    for part in result.get("images", []):
+        if isinstance(part, str):
+            return part
+        if isinstance(part, dict) and (part.get("url") or part.get("image_url")):
+            return part.get("url") or part["image_url"]
+    output = result.get("output") or result.get("result") or {}
+    if isinstance(output, dict) and output:
+        if output.get("image_url") or output.get("image_urls") or output.get("images"):
+            return _get_image_url(output)
+    for choice in output.get("choices", []):
+        for part in choice.get("message", {}).get("content", []):
+            if part.get("image"):
+                return part["image"]
+    raise MediaMcpError(f"媒体 MCP 未返回可下载的结果图。{reference}")
+
+
+def _open_result(result, endpoint):
+    url = urljoin(endpoint, _get_image_url(result))
+    if urlsplit(url).scheme != "https":
+        raise MediaMcpError("Media MCP returned an unsupported image URL.")
+    # Result URLs are signed by the service. The Bearer is scoped to the MCP and upload endpoints.
+    with requests.get(url, timeout=(10, 45)) as response:
+        response.raise_for_status()
+        with Image.open(io.BytesIO(response.content)) as image:
+            return image.copy()
+
+
+def generate_media_mcp_tryon(files, prompt):
+    config = dotenv_values(ENV_FILE)
+    endpoint = (os.getenv("MEDIA_MCP_URL") or config.get("MEDIA_MCP_URL") or "").strip()
+    token = (os.getenv("MEDIA_MCP_TOKEN") or config.get("MEDIA_MCP_TOKEN") or "").strip()
+    if urlsplit(endpoint).scheme != "https" or not token:
+        raise MediaMcpError("Media MCP URL and credential must be configured on the server.")
+    if not 2 <= len(files) <= 1 + MEDIA_MAX_GARMENTS:
+        raise ValueError(f"Provide one person photo and 1–{MEDIA_MAX_GARMENTS} product photos.")
+
+    references = []
+    for filename, data in files:
+        if not data or len(data) > MAX_UPLOAD_BYTES:
+            raise ValueError("Each reference image must be nonempty and at most 20 MB.")
+        with Image.open(io.BytesIO(data)) as image:
+            mime_type = Image.MIME.get(image.format)
+            if mime_type not in {"image/jpeg", "image/png", "image/webp", "image/bmp"}:
+                raise ValueError("Use JPEG, PNG, WebP, or BMP reference images for Media MCP.")
+            if not references:
+                oriented = ImageOps.exif_transpose(image)
+                ratio = min(4.0, max(0.25, oriented.width / oriented.height))
+        references.append((filename, data, mime_type))
+    size = f"{round(1024 * math.sqrt(ratio))}*{round(1024 / math.sqrt(ratio))}"
+
+    with requests.Session() as session:
+        client = MediaMcp(session, endpoint, token)
+        try:
+            client.connect()
+            media = [
+                {"type": "reference_image", "asset_id": client.upload_image(filename, data, mime_type)}
+                for filename, data, mime_type in references
+            ]
+            plan = client.call_tool("prepare_image", {
+                "model": MEDIA_MODEL,
+                "prompt": prompt,
+                "media": media,
+                "parameters": {"size": size, "n": 1},
+                "asynchronous": False,
+            })
+            if plan.get("warnings") or plan.get("prompt") != prompt or plan.get("model") != MEDIA_MODEL:
+                raise MediaMcpError("Media MCP changed the generation plan or returned a warning. No image was submitted.")
+            plan_digest = plan.get("plan_digest")
+            if not plan_digest or plan.get("submitted") is not False:
+                raise MediaMcpError("Media MCP did not return a valid unsubmitted image plan.")
+        except (requests.RequestException, KeyError, ValueError) as exc:
+            raise MediaMcpError("Media MCP could not upload the references or prepare the image.") from exc
+
+        submission_key = uuid4().hex
+        try:
+            result = client.call_tool("submit_image", {
+                "plan_digest": plan_digest,
+                "idempotency_key": submission_key,
+                "confirmed": True,
+            }, read_timeout=180)
+        except (requests.RequestException, MediaMcpError, KeyError, ValueError) as exc:
+            raise MediaMcpError(f"Media MCP submission outcome is uncertain. Check the provider before retrying. Request: {submission_key}.") from exc
+
+    try:
+        return [_open_result(result, endpoint)]
+    except (requests.RequestException, ValueError, OSError) as exc:
+        raise MediaMcpError("Media MCP accepted the request, but the generated image could not be downloaded.") from exc

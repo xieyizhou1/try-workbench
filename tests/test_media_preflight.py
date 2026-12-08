@@ -8,6 +8,32 @@ import media_mcp_adapter as adapter
 
 
 class PreflightFailureTests(unittest.TestCase):
+    def test_untrusted_submission_state_never_advises_retry(self):
+        picture = io.BytesIO()
+        Image.new('RGB', (320, 320), 'green').save(picture, format='JPEG')
+        files = [('person.jpg', picture.getvalue()), ('shirt.jpg', picture.getvalue())]
+        for state in [True, None]:
+            with self.subTest(submitted=state):
+                calls = []
+                class Client:
+                    def __init__(self, *args): pass
+                    def connect(self): pass
+                    def upload_image(self, *args): return 'test_asset'
+                    def call_tool(self, name, arguments, **kwargs):
+                        calls.append(name)
+                        plan = {'model': adapter.MEDIA_MODEL, 'prompt': 'test', 'plan_digest': 'test_digest', 'warnings': []}
+                        if state is not None: plan['submitted'] = state
+                        return plan
+                with patch.dict('os.environ', {'MEDIA_MCP_URL': 'https://example.test/mcp', 'MEDIA_MCP_TOKEN': 'test-only-credential'}):
+                    with patch.object(adapter, 'MediaMcp', Client):
+                        with self.assertLogs('media_mcp_adapter', level='ERROR'):
+                            with self.assertRaises(adapter.MediaMcpError) as error:
+                                adapter.generate_media_mcp_tryon(files, 'test')
+                self.assertIn('无法确认任务状态', str(error.exception))
+                self.assertNotIn('尚未提交', str(error.exception))
+                self.assertNotIn('稍后重试', str(error.exception))
+                self.assertNotIn('submit_image', calls)
+
     def test_failures_report_exact_stage_and_never_submit(self):
         picture = io.BytesIO()
         Image.new('RGB', (320, 320), 'green').save(picture, format='JPEG')

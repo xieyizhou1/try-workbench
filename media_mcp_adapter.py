@@ -28,6 +28,10 @@ class MediaMcpError(RuntimeError):
         self.upstream_status = upstream_status
 
 
+class MediaMcpSubmissionStateError(MediaMcpError):
+    """An upstream preflight did not provide a trustworthy unsubmitted state."""
+
+
 class MediaMcp:
     def __init__(self, session: requests.Session, endpoint: str, token: str):
         self.session = session
@@ -204,11 +208,18 @@ def generate_media_mcp_tryon(files, prompt):
                 "parameters": {"size": size, "n": 1},
                 "asynchronous": False,
             })
+            if plan.get('submitted') is not False:
+                raise MediaMcpSubmissionStateError('Untrusted preflight submission state')
             if plan.get("warnings") or plan.get("prompt") != prompt or plan.get("model") != MEDIA_MODEL:
                 raise MediaMcpError("Media MCP changed the generation plan or returned a warning. No image was submitted.")
             plan_digest = plan.get("plan_digest")
-            if not plan_digest or plan.get("submitted") is not False:
+            if not plan_digest:
                 raise MediaMcpError("Media MCP did not return a valid unsubmitted image plan.")
+        except MediaMcpSubmissionStateError as exc:
+            logging.getLogger(__name__).error('media_preflight_state_untrusted ref=%s stage=%s', reference, stage)
+            raise MediaMcpError(
+                f'媒体服务方案状态异常，无法确认任务状态，请勿重复提交，先核对任务记录。参考编号：{reference}'
+            ) from exc
         except (requests.RequestException, KeyError, ValueError, MediaMcpError) as exc:
             upstream_status = getattr(exc, 'upstream_status', None)
             missing = exc.args[0] if isinstance(exc, KeyError) and exc.args and exc.args[0] in {'result', 'asset_id', 'protocolVersion'} else '-'

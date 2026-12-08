@@ -12,6 +12,7 @@ import io
 import base64
 import logging
 import sqlite3
+from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -28,8 +29,12 @@ from image_inputs import MAX_IMAGE_BYTES, normalize_image
 load_dotenv()
 
 # Import adapters
-from workspace_store import initialize_workspace, media_type_for_image, record_tryon, router as workspace_router
-from media_mcp_adapter import MEDIA_PROVIDER, MEDIA_MAX_GARMENTS, MediaMcpError, generate_media_mcp_tryon
+from workspace_store import ASSETS, initialize_workspace, record_tryon, router as workspace_router
+from media_mcp_adapter import (
+    MEDIA_PROVIDER, MEDIA_MAX_GARMENTS, MediaMcpError, MediaMcpOutcomeUncertain, generate_media_mcp_tryon,
+)
+from mobile_jobs import job_worker, router as mobile_router
+from workspace_access import WorkspaceAccess, router as access_router, workspace_token
 from wan_image_adapter import (
     WAN_MAX_GARMENTS, WAN_MODEL, WanConfigurationError, WanUpstreamError, generate_wan_tryon,
 )
@@ -143,10 +148,21 @@ def map_resolution_to_pro_format(image: Image.Image) -> str:
     else:
         return "4K"
 
+@asynccontextmanager
+async def lifespan(application):
+    application.state.mobile_provider_enabled = MEDIA_PROVIDER in PROVIDERS
+    if len(workspace_token()) >= 32:
+        async with job_worker(generate_mobile_tryon):
+            yield
+    else:
+        yield
+
+
 app = FastAPI(
     title="TryOn AI Virtual Try-On API",
     description="Virtual try-on API using multiple model providers (Nano Banana, FLUX 2 Pro, FLUX 2 Flex)",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 # CORS middleware to allow requests from Next.js frontend
@@ -158,7 +174,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 initialize_workspace(OUTPUT_DIR)
+app.add_middleware(WorkspaceAccess)
 app.include_router(workspace_router)
+app.include_router(mobile_router)
+app.include_router(access_router)
 
 
 @app.get("/")
@@ -222,6 +241,39 @@ async def virtual_tryon(
     guidance: Optional[float] = Form(default=None, description="Guidance scale 1.5-10 (for FLUX 2 Flex, default: 3.5)"),
     steps: Optional[int] = Form(default=None, description="Number of generation steps (for FLUX 2 Flex, default: 28)"),
     safety_tolerance: Optional[int] = Form(default=2, description="Safety tolerance 0-5 (for FLUX 2 models, default: 2)")
+):
+    return JSONResponse(await run_tryon(
+        model_image, garment_images, provider=provider, prompt=prompt, resolution=resolution,
+        aspect_ratio=aspect_ratio, width=width, height=height, seed=seed, guidance=guidance,
+        steps=steps, safety_tolerance=safety_tolerance,
+    ))
+
+
+async def generate_mobile_tryon(job_id, references):
+    with ExitStack() as stack:
+        files = [
+            UploadFile(stack.enter_context((ASSETS / reference["asset_id"]).open("rb")), filename=reference["filename"])
+            for reference in references
+        ]
+        result = await run_tryon(files[0], files[1:], provider=MEDIA_PROVIDER, job_id=job_id)
+    return result["history_id"]
+
+
+async def run_tryon(
+    model_image,
+    garment_images,
+    *,
+    provider,
+    prompt=None,
+    resolution="1K",
+    aspect_ratio=None,
+    width=None,
+    height=None,
+    seed=None,
+    guidance=None,
+    steps=None,
+    safety_tolerance=2,
+    job_id=None,
 ):
     """
     Generate virtual try-on image from model image and garment images.
@@ -476,6 +528,17 @@ async def virtual_tryon(
             # Save to file
             result_image.save(str(filepath), 'PNG')
         
+            if job_id:
+                history_id = await run_in_threadpool(
+                    record_tryon,
+                    provider,
+                    (model_input.filename, model_image_bytes, model_input.media_type),
+                    history_garments,
+                    await run_in_threadpool(filepath.read_bytes),
+                    task_id=job_id,
+                )
+                return {"history_id": history_id}
+
             # Also save to BytesIO for base64 encoding
             img_buffer = io.BytesIO()
             result_image.save(img_buffer, 'PNG')
@@ -483,6 +546,8 @@ async def virtual_tryon(
             img_base64 = base64.b64encode(img_buffer.read()).decode('utf-8')
         
         except Exception as e:
+            if job_id:
+                raise MediaMcpOutcomeUncertain("成片已生成，但归档未确认。请核对任务，避免重复生成。") from e
             raise HTTPException(
                 status_code=500,
                 detail=f"Error saving image: {str(e)}"
@@ -532,7 +597,7 @@ async def virtual_tryon(
             logging.getLogger(__name__).exception("Could not archive completed try-on %s", filename)
             response_data["history_warning"] = "成片已生成，但保存历史失败。请先下载成片。"
 
-        return JSONResponse(response_data)
+        return response_data
     
     except HTTPException:
         raise
@@ -541,10 +606,14 @@ async def virtual_tryon(
     except WanConfigurationError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
     except MediaMcpError as e:
+        if job_id and isinstance(e, MediaMcpOutcomeUncertain):
+            raise
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except WanUpstreamError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
     except Exception as e:
+        if job_id:
+            raise
         import traceback
         error_details = f"Error generating try-on: {str(e)}\n{traceback.format_exc()}"
         print(error_details)  # Log to console

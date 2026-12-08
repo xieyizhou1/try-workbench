@@ -1,0 +1,162 @@
+import io
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import api_server
+import mobile_jobs
+import workspace_store
+
+
+TOKEN = "test-access-code-" + "x" * 32
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def photo(color="white", image_format="PNG"):
+    buffer = io.BytesIO()
+    Image.new("RGB", (32, 40), color).save(buffer, image_format)
+    return buffer.getvalue()
+
+
+def multipart():
+    return [
+        ("model_image", ("person.heic", photo("white", "HEIF"), "image/heic")),
+        ("garment_images", ("shirt.png", photo("navy"), "image/png")),
+        ("garment_images", ("pants.png", photo("tan"), "image/png")),
+        ("garment_images", ("shoes.png", photo("black"), "image/png")),
+    ]
+
+
+class MobileAPITest(unittest.TestCase):
+    def setUp(self):
+        workspace = self.enterContext(tempfile.TemporaryDirectory())
+        self.folder = Path(workspace)
+        self.output = self.folder / "output"
+        assets = self.folder / "images"
+        self.output.mkdir()
+        self.enterContext(patch.object(workspace_store, "ROOT", self.folder))
+        self.enterContext(patch.object(workspace_store, "ASSETS", assets))
+        self.enterContext(patch.object(api_server, "ASSETS", assets))
+        self.enterContext(patch.object(api_server, "OUTPUT_DIR", self.output))
+        self.enterContext(patch.dict(os.environ, {"OPENTRYON_WORKSPACE_TOKEN": TOKEN}))
+        self.fake = self.enterContext(patch.object(api_server, "generate_media_mcp_tryon"))
+        self.fake.return_value = [Image.new("RGB", (30, 40), "navy")]
+        workspace_store.initialize_workspace(self.output)
+
+    def enqueue(self, client, job_id, consent="true"):
+        return client.post(
+            "/api/v1/mobile/jobs",
+            headers=AUTH,
+            data={"client_id": job_id, "ai_consent": consent},
+            files=multipart(),
+        )
+
+    def terminal(self, client, job_id):
+        for _ in range(50):
+            response = client.get(f"/api/v1/mobile/jobs/{job_id}", headers=AUTH)
+            self.assertEqual(response.status_code, 200)
+            body = response.json()
+            if body["state"] in {"succeeded", "failed", "uncertain"}:
+                return body
+            time.sleep(0.08)
+        self.fail("Job did not reach a terminal state")
+
+    def test_mobile_and_workspace_access_are_protected(self):
+        with TestClient(api_server.app) as client:
+            self.assertEqual(client.get("/health").status_code, 200)
+            for path in ("/api/v1/mobile/jobs", "/api/v1/mobile/session", "/api/v1/workspace/history",
+                         "/api/v1/workspace/products", "/api/v1/model-presets"):
+                self.assertEqual(client.get(path).status_code, 401)
+            self.assertEqual(client.get("/api/v1/mobile/session", headers=AUTH).json()["max_garments"], 8)
+            self.assertEqual(client.get("/api/v1/mobile/session", headers={"Authorization": "Bearer bad"}).status_code, 401)
+        with patch.dict(os.environ, {"OPENTRYON_WORKSPACE_TOKEN": ""}), TestClient(api_server.app) as client:
+            self.assertEqual(client.get("/api/v1/mobile/session").status_code, 503)
+            self.assertEqual(client.get("/api/v1/workspace/products").status_code, 200)
+
+    def test_web_login_cookie_and_cross_site_guard(self):
+        with TestClient(api_server.app, base_url="https://studio.test") as client:
+            response = client.post(
+                "/api/v1/workspace-login", data={"token": TOKEN},
+                headers={"Sec-Fetch-Site": "same-origin"},
+                follow_redirects=False,
+            )
+            self.assertEqual(response.status_code, 303)
+            self.assertIn("httponly", response.headers["Set-Cookie"].lower())
+            self.assertIn("secure", response.headers["Set-Cookie"].lower())
+            self.assertEqual(client.get("/api/v1/workspace/products").status_code, 200)
+            self.assertEqual(client.get("/api/v1/mobile/session").status_code, 401)
+            self.assertEqual(client.post("/api/v1/workspace/products", headers={"Sec-Fetch-Site": "same-site"}).status_code, 401)
+            self.assertEqual(client.post("/api/v1/workspace/products", headers={"Sec-Fetch-Site": "same-origin"}).status_code, 422)
+
+    def test_duplicate_submission_heic_and_history_snapshot(self):
+        job_id = str(uuid4())
+        with TestClient(api_server.app) as client:
+            self.assertEqual(self.enqueue(client, job_id).status_code, 202)
+            self.assertEqual(self.enqueue(client, job_id).status_code, 202)
+            outcome = self.terminal(client, job_id)
+            self.assertEqual(outcome["state"], "succeeded", outcome)
+            self.assertEqual(outcome["history_id"], job_id)
+            archived = client.get(f"/api/v1/workspace/history/{job_id}", headers=AUTH).json()
+            self.assertEqual(len(archived["garments"]), 3)
+            self.assertEqual(archived["model"]["filename"], "person.jpg")
+            model = client.get(archived["model"]["url"], headers=AUTH)
+            self.assertTrue(model.content.startswith(bytes.fromhex("FFD8")))
+            self.assertEqual(client.get(archived["model"]["url"]).status_code, 401)
+            self.assertEqual(client.get(archived["result"]["url"], headers=AUTH).headers["content-type"], "image/png")
+            self.assertEqual(self.fake.call_count, 1)
+            args = self.fake.call_args.args
+            self.assertEqual(len(args[0]), 4)
+            self.assertIn("garment", args[1].lower())
+
+    def test_consent_is_required_before_enqueuing(self):
+        job_id = str(uuid4())
+        with TestClient(api_server.app) as client:
+            self.assertEqual(self.enqueue(client, job_id, consent="false").status_code, 400)
+            self.assertEqual(client.get(f"/api/v1/mobile/jobs/{job_id}", headers=AUTH).status_code, 404)
+            self.fake.assert_not_called()
+
+    def test_upstream_uncertainty_remains_queryable_without_resubmission(self):
+        job_id = str(uuid4())
+        self.fake.side_effect = api_server.MediaMcpOutcomeUncertain("请先核对供应商任务")
+        with TestClient(api_server.app) as client:
+            self.assertEqual(self.enqueue(client, job_id).status_code, 202)
+            first = self.terminal(client, job_id)
+            self.assertEqual(first["state"], "uncertain")
+            self.assertEqual(self.enqueue(client, job_id).json(), first)
+            self.fake.assert_called_once()
+
+    def test_restart_marks_interrupted_job_without_charging_again(self):
+        job_id = str(uuid4())
+        mobile_jobs.initialize()
+        mobile_jobs.enqueue(job_id, [])
+        self.assertEqual(mobile_jobs.claim_job()["id"], job_id)
+        with TestClient(api_server.app) as client:
+            recovered = self.terminal(client, job_id)
+            self.assertEqual(recovered["state"], "uncertain")
+            self.fake.assert_not_called()
+
+    def test_restart_recovers_history_already_archived(self):
+        job_id = str(uuid4())
+        mobile_jobs.initialize()
+        mobile_jobs.enqueue(job_id, [])
+        self.assertEqual(mobile_jobs.claim_job()["id"], job_id)
+        workspace_store.record_tryon(
+            api_server.MEDIA_PROVIDER, ("person.png", photo(), "image/png"),
+            [("shirt.png", photo("navy"), "image/png")], photo(), task_id=job_id,
+        )
+        with TestClient(api_server.app) as client:
+            recovered = self.terminal(client, job_id)
+            self.assertEqual(recovered["state"], "succeeded")
+            self.assertEqual(recovered["history_id"], job_id)
+            self.fake.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -121,14 +121,14 @@ def asset_view(asset_id, filename):
     return {"url": f"{PREFIX}/images/{asset_id}", "filename": filename}
 
 
-def record_tryon(provider, model, garments, result):
+def record_tryon(provider, model, garments, result, *, task_id=None):
     model_view = asset_view(store_asset(model[1], model[2]), model[0])
     garment_views = [
         asset_view(store_asset(data, media_type), filename)
         for filename, data, media_type in garments
     ]
     result_id = store_asset(result, "image/png")
-    task_id = uuid4().hex
+    task_id = task_id or uuid4().hex
     with database() as connection:
         connection.execute(
             "INSERT INTO tryons VALUES (?, ?, ?, ?, ?, ?)",

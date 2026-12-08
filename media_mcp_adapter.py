@@ -28,6 +28,10 @@ class MediaMcpError(RuntimeError):
         self.upstream_status = upstream_status
 
 
+class MediaMcpOutcomeUncertain(MediaMcpError):
+    """The action may already have reached a paid generation step."""
+
+
 class MediaMcpSubmissionStateError(MediaMcpError):
     """An upstream preflight did not provide a trustworthy unsubmitted state."""
 
@@ -128,12 +132,12 @@ def _get_image_url(result):
     task_id = result.get("id") or result.get("task_id")
     reference = f"（任务 {task_id}）" if task_id else ""
     if status in {'SUBMISSION_UNCERTAIN', 'SUBMITTING', 'RESERVED', 'UNKNOWN'}:
-        raise MediaMcpError(
+        raise MediaMcpOutcomeUncertain(
             f'媒体服务无法确认生成提交结果，可能已产生费用。请勿重复提交，先核对供应商任务记录和账单。{reference}',
             status_code=502,
         )
     if status in {'SUBMITTED', 'PENDING', 'RUNNING'}:
-        raise MediaMcpError(
+        raise MediaMcpOutcomeUncertain(
             f'媒体生成任务尚未完成，请勿重复提交，请通过现有任务编号查询进度。{reference}',
             status_code=502,
         )
@@ -164,13 +168,13 @@ def _get_image_url(result):
         for part in choice.get("message", {}).get("content", []):
             if part.get("image"):
                 return part["image"]
-    raise MediaMcpError(f"媒体 MCP 未返回可下载的结果图。{reference}")
+    raise MediaMcpOutcomeUncertain(f"媒体 MCP 未返回可下载的结果图。{reference}")
 
 
 def _open_result(result, endpoint):
     url = urljoin(endpoint, _get_image_url(result))
     if urlsplit(url).scheme != "https":
-        raise MediaMcpError("Media MCP returned an unsupported image URL.")
+        raise MediaMcpOutcomeUncertain("媒体服务返回的结果地址无效，请核对供应商任务后再提交。")
     # Result URLs are signed by the service. The Bearer is scoped to the MCP and upload endpoints.
     with requests.get(url, timeout=(10, 45)) as response:
         response.raise_for_status()
@@ -229,7 +233,7 @@ def generate_media_mcp_tryon(files, prompt):
                 raise MediaMcpError("Media MCP did not return a valid unsubmitted image plan.")
         except MediaMcpSubmissionStateError as exc:
             logging.getLogger(__name__).error('media_preflight_state_untrusted ref=%s stage=%s', reference, stage)
-            raise MediaMcpError(
+            raise MediaMcpOutcomeUncertain(
                 f'媒体服务方案状态异常，无法确认任务状态，请勿重复提交，先核对任务记录。参考编号：{reference}'
             ) from exc
         except (requests.RequestException, KeyError, ValueError, MediaMcpError) as exc:
@@ -263,9 +267,9 @@ def generate_media_mcp_tryon(files, prompt):
                 "confirmed": True,
             }, read_timeout=360)
         except (requests.RequestException, MediaMcpError, KeyError, ValueError) as exc:
-            raise MediaMcpError(f"Media MCP submission outcome is uncertain. Check the provider before retrying. Request: {submission_key}.") from exc
+            raise MediaMcpOutcomeUncertain(f"Media MCP submission outcome is uncertain. Check the provider before retrying. Request: {submission_key}.") from exc
 
     try:
         return [_open_result(result, endpoint)]
     except (requests.RequestException, ValueError, OSError) as exc:
-        raise MediaMcpError("Media MCP accepted the request, but the generated image could not be downloaded.") from exc
+        raise MediaMcpOutcomeUncertain("媒体服务已接受任务，但暂时无法下载成片。请核对任务记录。") from exc

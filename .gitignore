@@ -175,3 +175,7 @@ model-presets/
 node_modules/
 .next/
 *.tsbuildinfo
+
+# Local Xcode user state
+xcuserdata/
+*.xcuserstate

@@ -8,6 +8,7 @@ services:
       MEDIA_MCP_URL: ${MEDIA_MCP_URL:?Set MEDIA_MCP_URL in .env}
       MEDIA_MCP_TOKEN: ${MEDIA_MCP_TOKEN:?Set MEDIA_MCP_TOKEN in .env}
       OPENTRYON_ALLOWED_PROVIDERS: media-mcp
+      OPENTRYON_WORKSPACE_TOKEN: ${OPENTRYON_WORKSPACE_TOKEN:-}
     volumes:
       - workspace:/app/data
       - generated:/app/outputs

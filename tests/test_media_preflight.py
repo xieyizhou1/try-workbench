@@ -1,0 +1,46 @@
+import io
+import unittest
+from unittest.mock import patch
+
+import requests
+from PIL import Image
+import media_mcp_adapter as adapter
+
+
+class PreflightFailureTests(unittest.TestCase):
+    def test_failures_report_exact_stage_and_never_submit(self):
+        picture = io.BytesIO()
+        Image.new('RGB', (320, 320), 'green').save(picture, format='JPEG')
+        files = [('person.jpg', picture.getvalue()), ('shirt.jpg', picture.getvalue())]
+        cases = [
+            ('connect', requests.ReadTimeout(), '连接媒体服务', 504),
+            ('upload_2', requests.ConnectionError(), '上传第 2 张参考图', 502),
+            ('prepare', KeyError('result'), '准备生成方案', 502),
+        ]
+        for failure, cause, label, status in cases:
+            with self.subTest(failure=failure):
+                calls = []
+                class Client:
+                    def __init__(self, *args): self.uploaded = 0
+                    def connect(self):
+                        if failure == 'connect': raise cause
+                    def upload_image(self, *args):
+                        self.uploaded += 1
+                        if failure == 'upload_2' and self.uploaded == 2: raise cause
+                        return 'test_asset'
+                    def call_tool(self, name, args, **kwargs):
+                        calls.append(name)
+                        if name == 'prepare_image': raise cause
+                        self.fail('unexpected submit')
+                with patch.dict('os.environ', {'MEDIA_MCP_URL': 'https://example.test/mcp', 'MEDIA_MCP_TOKEN': 'test-only-credential'}):
+                    with patch.object(adapter, 'MediaMcp', Client):
+                        with self.assertRaises(adapter.MediaMcpError) as error:
+                            adapter.generate_media_mcp_tryon(files, 'private test prompt')
+                self.assertEqual(error.exception.status_code, status)
+                self.assertIn(label, str(error.exception))
+                self.assertIn('尚未提交', str(error.exception))
+                self.assertNotIn('submit_image', calls)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -48,7 +48,7 @@ export default function HistoryPage() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {items.map(item => (
             <Link href={`/history/${item.id}`} key={item.id}
-              className="overflow-hidden rounded-xl border border-neutral-200 bg-white hover:border-red-400 focus-visible:ring-2 focus-visible:ring-red-600">
+              className="overflow-hidden rounded-xl border border-neutral-200 bg-white hover:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-600">
               <Image unoptimized width={360} height={480} src={assetUrl(item.result)} alt="试穿成片" loading="lazy"
                 className="aspect-[3/4] w-full bg-neutral-100 object-contain" />
               <div className="space-y-1 p-3">
@@ -63,7 +63,7 @@ export default function HistoryPage() {
       {!loading && !error && items.length === 0 && (
         <div className="rounded-xl border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-600">
           <p>生成一张试穿图后，成片和原素材会出现在这里。</p>
-          <Link className="mt-2 inline-block font-medium text-red-700 hover:underline" href="/">前往试穿</Link>
+          <Link className="mt-2 inline-block font-medium text-emerald-700 hover:underline" href="/">前往试穿</Link>
         </div>
       )}
       {hasMore && <Button variant="outline" className="mt-5" disabled={loading} onClick={() => void loadMore()}>加载更多</Button>}

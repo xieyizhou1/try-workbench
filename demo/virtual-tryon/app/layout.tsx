@@ -4,7 +4,7 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'OpenTryOn · 试穿工作台',
-  description: 'Virtual try-on application for fashion garments',
+  description: '上传人物与商品照片，生成虚拟试穿效果，管理商品素材与生成历史。',
 }
 
 export default function RootLayout({

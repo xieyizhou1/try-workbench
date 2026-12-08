@@ -278,11 +278,11 @@ function Home() {
     setError(null)
     try {
       const response = await fetch(`${API_URL}/api/v1/model-presets/${encodeURIComponent(preset.filename)}`)
-      if (!response.ok) throw new Error('Could not load this model photo.')
+      if (!response.ok) throw new Error('无法加载这张模特照片，请稍后重试。')
       const photo = await response.blob()
       setModelImage(new File([photo], preset.filename, { type: photo.type }))
     } catch {
-      setError('Could not load this model photo.')
+      setError('无法加载这张模特照片，请稍后重试。')
     } finally {
       setLoadingPreset(false)
     }
@@ -305,12 +305,12 @@ function Home() {
 
   const handleGenerate = async () => {
     if (!modelImage || garmentImages.length === 0) {
-      setError('Please upload a model image and at least one garment image')
+      setError('请上传一张人物照片和至少一张商品参考图')
       return
     }
 
     if (tooManyGarments) {
-      setError(`Choose at most ${maxGarments} garment images for this model.`)
+      setError(`当前模型最多支持 ${maxGarments} 张商品参考图。`)
       return
     }
 
@@ -338,7 +338,7 @@ function Home() {
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.detail || 'Failed to generate try-on image')
+        throw new Error(errorData.detail || '试穿效果生成失败，请稍后重试')
       }
 
       const data = await response.json()
@@ -348,18 +348,18 @@ function Home() {
         setHistoryWarning(data.history_warning ?? '')
         setSavedTaskId(data.history_id ?? null)
       } else {
-        throw new Error('No image received from server')
+        throw new Error('服务未返回图片，请稍后重试')
       }
     } catch (err) {
       console.error('Error generating try-on:', err)
       
       // Provide more specific error messages
       if (err instanceof TypeError && err.message.includes('fetch')) {
-        setError(`Cannot connect to the API. Please ensure the server is running.`)
+        setError('无法连接生成服务，请稍后重试。')
       } else if (err instanceof Error) {
         setError(err.message)
       } else {
-        setError('An error occurred while generating the try-on image')
+        setError('生成试穿效果时发生错误，请稍后重试')
       }
     } finally {
       setIsGenerating(false)
@@ -367,7 +367,7 @@ function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-50 flex" style={{ backgroundColor: '#fafafa' }}>
+    <div className="min-h-screen bg-neutral-50 flex" style={{ backgroundColor: '#f3f8f3' }}>
       {/* Main Content */}
       <main className="flex-1">
         {loadingSources && <p role="status" className="mx-auto max-w-7xl px-5 pt-4 text-sm text-neutral-600">正在载入原素材…</p>}
@@ -382,7 +382,7 @@ function Home() {
               {/* Model Selection */}
               <Card className="!p-5 sm:!p-6">
                 <CardHeader className="!mb-4 !pb-0">
-                  <CardTitle className="!text-base sm:!text-lg font-semibold">Select Model</CardTitle>
+                  <CardTitle className="!text-base sm:!text-lg font-semibold">选择生成模型</CardTitle>
                 </CardHeader>
                 <CardContent className="!pt-4">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
@@ -392,7 +392,7 @@ function Home() {
                         aria-pressed={provider === MEDIA_MCP_MODEL}
                         onClick={() => setProvider(MEDIA_MCP_MODEL)}
                         className={`px-3 py-2 rounded-lg border-2 text-sm font-medium ${provider === MEDIA_MCP_MODEL
-                          ? 'border-red-500 bg-red-50 text-red-700'
+                          ? 'border-primary-500 bg-primary-50 text-primary-700'
                           : 'border-neutral-200 bg-white text-neutral-700'}`}
                       >
                         万相 2.7 · 媒体 MCP
@@ -403,7 +403,7 @@ function Home() {
                       onClick={() => setProvider(WAN_MODEL)}
                       aria-pressed={provider === WAN_MODEL}
                       className={`px-3 py-2 rounded-lg border-2 text-sm font-medium ${provider === WAN_MODEL
-                        ? 'border-red-500 bg-red-50 text-red-700'
+                        ? 'border-primary-500 bg-primary-50 text-primary-700'
                         : 'border-neutral-200 bg-white text-neutral-700'}`}
                     >
                       万相 2.7
@@ -417,8 +417,8 @@ function Home() {
                           : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50'
                       }`}
                       style={provider === 'nano-banana' 
-                        ? { backgroundColor: '#fef2f2', borderColor: '#ef4444', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                        : { backgroundColor: '#ffffff', borderColor: '#e5e5e5', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        ? { backgroundColor: '#edf8f1', borderColor: '#177858', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        : { backgroundColor: '#ffffff', borderColor: '#d5e5da', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
                       }
                     >
                       Nano Banana
@@ -431,8 +431,8 @@ function Home() {
                           : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50'
                       }`}
                       style={provider === 'flux-2-pro'
-                        ? { backgroundColor: '#fef2f2', borderColor: '#ef4444', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                        : { backgroundColor: '#ffffff', borderColor: '#e5e5e5', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        ? { backgroundColor: '#edf8f1', borderColor: '#177858', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        : { backgroundColor: '#ffffff', borderColor: '#d5e5da', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
                       }
                     >
                       Flux 2 Pro
@@ -445,8 +445,8 @@ function Home() {
                           : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50'
                       }`}
                       style={provider === 'nano-banana-pro'
-                        ? { backgroundColor: '#fef2f2', borderColor: '#ef4444', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                        : { backgroundColor: '#ffffff', borderColor: '#e5e5e5', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        ? { backgroundColor: '#edf8f1', borderColor: '#177858', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        : { backgroundColor: '#ffffff', borderColor: '#d5e5da', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
                       }
                     >
                       Nano Banana Pro
@@ -459,8 +459,8 @@ function Home() {
                           : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50'
                       }`}
                       style={provider === 'flux-2-flex'
-                        ? { backgroundColor: '#fef2f2', borderColor: '#ef4444', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                        : { backgroundColor: '#ffffff', borderColor: '#e5e5e5', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        ? { backgroundColor: '#edf8f1', borderColor: '#177858', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                        : { backgroundColor: '#ffffff', borderColor: '#d5e5da', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
                       }
                     >
                       Flux 2 Flex
@@ -470,15 +470,15 @@ function Home() {
                 </CardContent>
               </Card>
 
-              {/* Model Image Upload */}
+              {/* 人物照片 Upload */}
               <Card className="!p-5 sm:!p-6">
                 <CardHeader className="!mb-4 !pb-0">
-                  <CardTitle className="!text-base sm:!text-lg font-semibold">Model Image</CardTitle>
+                  <CardTitle className="!text-base sm:!text-lg font-semibold">人物照片</CardTitle>
                 </CardHeader>
                 <CardContent className="!pt-4">
                   <ImageUpload
-                    label="Upload Model/Person Image"
-                    description="Upload a single image of the person/model"
+                    label="上传人物照片"
+                    description="上传一张清晰的人物或模特照片"
                     onImageChange={setModelImage}
                     currentImage={modelImage}
                     layout="grid"
@@ -486,7 +486,7 @@ function Home() {
                   />
                   {modelPresets.length > 0 && (
                     <fieldset className="mt-4">
-                      <legend className="mb-2 text-sm font-medium text-neutral-700">Preset models</legend>
+                      <legend className="mb-2 text-sm font-medium text-neutral-700">预设模特</legend>
                       <div className="grid grid-cols-3 gap-2">
                         {modelPresets.map(preset => (
                           <button
@@ -516,17 +516,17 @@ function Home() {
                 <CardHeader className="!mb-4 !pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="!text-base sm:!text-lg font-semibold">商品参考图</CardTitle>
-                    <Link href="/products" className="text-sm font-medium text-red-700 hover:underline">从商品库选取</Link>
+                    <Link href="/products" className="text-sm font-medium text-emerald-700 hover:underline">从商品库选取</Link>
                   </div>
                 </CardHeader>
                 <CardContent className="!pt-4">
                   <MultiImageUpload
-                    label="Upload Garment Images"
-                    description="Upload multiple garment images (top, jeans, scarf, hat, glasses, etc.)"
+                    label="上传商品参考图"
+                    description="可上传上衣、裤子、围巾、帽子、眼镜等多张商品图"
                     onImagesChange={setGarmentImages}
                     currentImages={garmentImages}
                     maxFiles={maxGarments}
-                    categories={['Top', 'Jeans', 'Scarf', 'Hat', 'Glasses', 'Shoes', 'Jacket']}
+                    categories={['上衣', '牛仔裤', '围巾', '帽子', '眼镜', '鞋子', '外套']}
                     layout="grid"
                     gridCols={4}
                   />
@@ -538,7 +538,7 @@ function Home() {
                           <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 py-2">
                             <span className="min-w-0 truncate" title={file.name}>{file.name}</span>
                             <button type="button" disabled={savingGarments.includes(file)}
-                              onClick={() => void saveGarment(file)} className="shrink-0 font-medium text-red-700 hover:underline disabled:text-neutral-500">
+                              onClick={() => void saveGarment(file)} className="shrink-0 font-medium text-emerald-700 hover:underline disabled:text-neutral-500">
                               {savingGarments.includes(file) ? '正在保存…' : '存入'}
                             </button>
                           </li>
@@ -550,26 +550,26 @@ function Home() {
                 </CardContent>
               </Card>
 
-              {/* Estimated Cost */}
-              <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200/60 rounded-xl p-4 sm:p-5 shadow-sm" style={{ backgroundColor: '#eff6ff', borderColor: '#bfdbfe', boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)' }}>
+              {/* 预计费用 */}
+              <div className="bg-gradient-to-br from-teal-50 to-emerald-50 border border-teal-200/60 rounded-xl p-4 sm:p-5 shadow-sm" style={{ backgroundColor: '#edf9f3', borderColor: '#b8dfcd', boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)' }}>
                 <div className="flex items-center justify-between flex-wrap gap-2 sm:gap-3 mb-2.5 sm:mb-3">
                   <div className="flex items-center gap-2">
                     <span className="text-base sm:text-lg">💰</span>
-                    <span className="text-xs sm:text-sm font-semibold text-blue-900">Estimated Cost</span>
+                    <span className="text-xs sm:text-sm font-semibold text-teal-900">预计费用</span>
                   </div>
-                  <span className="text-lg sm:text-xl font-bold text-blue-900">
-                    {provider === MEDIA_MCP_MODEL ? '按媒体 MCP 服务计费' : provider === WAN_MODEL ? '¥0.20 / image (Beijing)' : `${estimatedCredits} Credits`}
+                  <span className="text-lg sm:text-xl font-bold text-teal-900">
+                    {provider === MEDIA_MCP_MODEL ? '按媒体 MCP 服务计费' : provider === WAN_MODEL ? '¥0.20 / 张（北京地域）' : `${estimatedCredits} 积分`}
                   </span>
                 </div>
-                <div className="pt-2.5 sm:pt-3 border-t border-blue-200/50 space-y-1">
+                <div className="pt-2.5 sm:pt-3 border-t border-teal-200/50 space-y-1">
                   {imageDimensions && (
-                    <p className="text-xs text-blue-700/90">
-                      Resolution: <span className="font-medium">{imageDimensions.width}×{imageDimensions.height}px</span>
+                    <p className="text-xs text-teal-700/90">
+                      图片分辨率： <span className="font-medium">{imageDimensions.width}×{imageDimensions.height}px</span>
                     </p>
                   )}
                   {garmentImages.length > 0 && (
-                    <p className="text-xs text-blue-700/90">
-                      <span className="font-medium">{1 + garmentImages.length}</span> image{1 + garmentImages.length !== 1 ? 's' : ''} total
+                    <p className="text-xs text-teal-700/90">
+                      <span className="font-medium">{1 + garmentImages.length}</span> 张参考图
                     </p>
                   )}
                 </div>
@@ -579,7 +579,7 @@ function Home() {
                 <p className="text-xs text-neutral-600">生成时会将人物和商品参考图发送至媒体 MCP 服务，并提交一张图片的生成请求。</p>
               )}
               {savedTaskId && (
-                <Link href={`/history/${savedTaskId}`} className="block text-sm font-medium text-red-700 hover:underline">
+                <Link href={`/history/${savedTaskId}`} className="block text-sm font-medium text-emerald-700 hover:underline">
                   查看本次生成记录
                 </Link>
               )}
@@ -612,12 +612,12 @@ function Home() {
                         d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                       ></path>
                     </svg>
-                    <span>Generating...</span>
+                    <span>正在生成…</span>
                   </span>
                 ) : (
                   <span className="flex items-center justify-center gap-2">
                     <HiSparkles className="w-4 h-4 sm:w-5 sm:h-5" />
-                    <span>{provider === WAN_MODEL || provider === MEDIA_MCP_MODEL ? 'Generate Outfit' : `Generate (~${estimatedCredits} Credits)`}</span>
+                    <span>{provider === WAN_MODEL || provider === MEDIA_MCP_MODEL ? '生成试穿效果' : `生成试穿效果（约 ${estimatedCredits} 积分）`}</span>
                   </span>
                 )}
               </Button>
@@ -634,7 +634,7 @@ function Home() {
             <div>
               <Card className="h-full !p-5 sm:!p-6">
                 <CardHeader className="!mb-4 !pb-0">
-                  <CardTitle className="!text-base sm:!text-lg font-semibold">Generated Image</CardTitle>
+                  <CardTitle className="!text-base sm:!text-lg font-semibold">试穿效果</CardTitle>
                 </CardHeader>
                 <CardContent className="!pt-4">
                   <div className="w-full min-h-[400px] sm:min-h-[500px] lg:min-h-[600px] flex flex-col items-center justify-center gap-5 sm:gap-6">
@@ -643,7 +643,7 @@ function Home() {
                         <div className="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-neutral-200 shadow-md">
                           <img
                             src={resultImage}
-                            alt="Try-on result"
+                            alt="虚拟试穿效果"
                             className="w-full h-full object-contain bg-neutral-50"
                           />
                         </div>
@@ -653,16 +653,16 @@ function Home() {
                           className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-medium"
                         >
                           <HiMagnifyingGlass className="w-4 h-4 sm:w-5 sm:h-5" />
-                          <span>Preview & Compare</span>
+                          <span>预览与对比</span>
                         </Button>
                       </>
                     ) : (
                       <div className="text-center px-4">
-                        <div className="w-24 h-24 sm:w-28 sm:h-28 mx-auto mb-4 sm:mb-5 rounded-xl image-placeholder flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #f5f5f5 0%, #fafafa 100%)', boxShadow: 'inset 0 2px 4px 0 rgb(0 0 0 / 0.05)' }}>
+                        <div className="w-24 h-24 sm:w-28 sm:h-28 mx-auto mb-4 sm:mb-5 rounded-xl image-placeholder flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #eaf3ec 0%, #f3f8f3 100%)', boxShadow: 'inset 0 2px 4px 0 rgb(0 0 0 / 0.05)' }}>
                           <HiPhoto className="w-12 h-12 sm:w-14 sm:h-14 text-neutral-400" />
                         </div>
-                        <p className="text-base sm:text-lg font-semibold text-neutral-700 mb-1.5 sm:mb-2">No Image Generated</p>
-                        <p className="text-xs sm:text-sm text-neutral-500 max-w-sm mx-auto">Generated image will appear here after completion</p>
+                        <p className="text-base sm:text-lg font-semibold text-neutral-700 mb-1.5 sm:mb-2">暂无试穿效果</p>
+                        <p className="text-xs sm:text-sm text-neutral-500 max-w-sm mx-auto">上传人物与商品照片，生成后即可在这里查看效果</p>
                       </div>
                     )}
                   </div>
@@ -685,12 +685,12 @@ function Home() {
             style={{ backgroundColor: '#ffffff', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1), 0 10px 10px -5px rgb(0 0 0 / 0.04)' }}
           >
             {/* Modal Header */}
-            <div className="sticky top-0 bg-white border-b border-neutral-200 px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 flex items-center justify-between z-10" style={{ borderColor: '#e5e5e5' }}>
-              <h2 className="text-lg sm:text-xl font-bold text-neutral-900 tracking-tight">Image Comparison</h2>
+            <div className="sticky top-0 bg-white border-b border-neutral-200 px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 flex items-center justify-between z-10" style={{ borderColor: '#d5e5da' }}>
+              <h2 className="text-lg sm:text-xl font-bold text-neutral-900 tracking-tight">试穿效果对比</h2>
               <button
                 onClick={() => setIsModalOpen(false)}
                 className="p-1.5 sm:p-2 rounded-lg hover:bg-neutral-100 transition-colors"
-                aria-label="Close modal"
+                aria-label="关闭预览"
               >
                 <HiXMark className="w-5 h-5 sm:w-6 sm:h-6 text-neutral-600" />
               </button>
@@ -699,20 +699,20 @@ function Home() {
             {/* Modal Content */}
             <div className="p-4 sm:p-6 lg:p-8">
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8">
-                {/* Model Image */}
+                {/* 人物照片 */}
                 <div className="space-y-2.5 sm:space-y-3">
-                  <h3 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">Model Image</h3>
+                  <h3 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">人物照片</h3>
                   {modelPreviewUrl ? (
                     <div className="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-neutral-200 bg-neutral-50 shadow-sm">
                       <img
                         src={modelPreviewUrl}
-                        alt="Model"
+                        alt="人物照片"
                         className="w-full h-full object-contain"
                       />
                     </div>
                   ) : (
                     <div className="w-full aspect-square rounded-xl border-2 border-dashed border-neutral-300 flex items-center justify-center bg-neutral-50">
-                      <p className="text-sm text-neutral-400">No model image</p>
+                      <p className="text-sm text-neutral-400">暂无人物照片</p>
                     </div>
                   )}
                 </div>
@@ -720,7 +720,7 @@ function Home() {
                 {/* Garment Images */}
                 <div className="space-y-2.5 sm:space-y-3">
                   <h3 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
-                    Garment Images ({garmentPreviewUrls.length})
+                    商品参考图（{garmentPreviewUrls.length}）
                   </h3>
                   {garmentPreviewUrls.length > 0 ? (
                     <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
@@ -731,7 +731,7 @@ function Home() {
                         >
                           <img
                             src={url}
-                            alt={`Garment ${index + 1}`}
+                            alt={`商品参考图 ${index + 1}`}
                             className="w-full h-full object-contain"
                           />
                         </div>
@@ -739,18 +739,18 @@ function Home() {
                     </div>
                   ) : (
                     <div className="w-full aspect-square rounded-xl border-2 border-dashed border-neutral-300 flex items-center justify-center bg-neutral-50">
-                      <p className="text-sm text-neutral-400">No garment images</p>
+                      <p className="text-sm text-neutral-400">暂无商品参考图</p>
                     </div>
                   )}
                 </div>
 
-                {/* Generated Result */}
+                {/* 生成结果 */}
                 <div className="space-y-2.5 sm:space-y-3">
-                  <h3 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">Generated Result</h3>
-                  <div className="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-primary-500 bg-neutral-50 shadow-md" style={{ borderColor: '#ef4444' }}>
+                  <h3 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">生成结果</h3>
+                  <div className="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-primary-500 bg-neutral-50 shadow-md" style={{ borderColor: '#177858' }}>
                     <img
                       src={resultImage}
-                      alt="Try-on result"
+                      alt="虚拟试穿效果"
                       className="w-full h-full object-contain"
                     />
                   </div>

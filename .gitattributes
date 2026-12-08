@@ -1,0 +1,4 @@
+demo/virtual-tryon/**/*.tsx text eol=lf
+demo/virtual-tryon/**/*.css text eol=lf
+demo/virtual-tryon/*.js text eol=lf
+docs/**/*.md text eol=lf

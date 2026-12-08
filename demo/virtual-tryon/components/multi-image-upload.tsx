@@ -31,7 +31,7 @@ export function MultiImageUpload({
   description,
   accept = { 'image/*': ['.jpeg', '.jpg', '.png', '.webp'] },
   maxFiles = 10,
-  categories = ['Top', 'Jeans', 'Scarf', 'Hat', 'Glasses'],
+  categories = ['上衣', '牛仔裤', '围巾', '帽子', '眼镜'],
   layout = 'grid',
   gridCols = 4,
 }: MultiImageUploadProps) {
@@ -100,8 +100,8 @@ export function MultiImageUpload({
                   : 'border-neutral-300 hover:border-primary-400 hover:bg-neutral-50'
               )}
               style={isDragActive 
-                ? { borderColor: '#ef4444', backgroundColor: '#fef2f2', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                : { borderColor: '#d4d4d4', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                ? { borderColor: '#177858', backgroundColor: '#edf8f1', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                : { borderColor: '#b9cfc1', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
               }
             >
               <input {...getInputProps()} />
@@ -111,10 +111,10 @@ export function MultiImageUpload({
                 </div>
                 <div className="text-center">
                   <p className="text-xs sm:text-sm font-medium text-neutral-700">
-                    {isDragActive ? 'Drop here' : 'Upload'}
+                    {isDragActive ? '拖放到这里' : '上传图片'}
                   </p>
                   <p className="text-[10px] sm:text-xs text-neutral-500 mt-0.5 sm:mt-1">
-                    {isDragActive ? 'Release' : 'Click or drag'}
+                    {isDragActive ? '松开鼠标上传' : '点击或拖放图片'}
                   </p>
                 </div>
                 {garmentImages.length > 0 && (
@@ -132,20 +132,20 @@ export function MultiImageUpload({
               key={garment.id}
               className="relative aspect-square rounded-lg overflow-hidden border-2 group"
               style={{ 
-                borderColor: '#e5e5e5',
+                borderColor: '#d5e5da',
                 boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)'
               }}
             >
               <img
                 src={garment.preview}
-                alt={`Garment ${garment.id}`}
+                alt={`商品参考图 ${garment.id}`}
                 className="w-full h-full object-cover"
               />
               <button
                 onClick={() => handleRemove(garment.id)}
                 className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 bg-primary-500 text-white rounded-full p-1 sm:p-1.5 hover:bg-primary-600 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                 style={{ boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)' }}
-                aria-label="Remove image"
+                aria-label="移除图片"
               >
                 <HiXMark className="w-3 h-3 sm:w-4 sm:h-4" />
               </button>
@@ -173,7 +173,7 @@ export function MultiImageUpload({
 
         {!canAddMore && (
           <div className="text-center text-sm text-neutral-500 py-4 mt-4">
-            Maximum {maxFiles} images reached. Remove some to add more.
+            最多可上传 {maxFiles} 张图片，请先移除部分图片后再添加。
           </div>
         )}
       </div>
@@ -205,14 +205,14 @@ export function MultiImageUpload({
                   : 'border-neutral-300 hover:border-primary-400 hover:bg-neutral-50'
               )}
               style={isDragActive 
-                ? { borderColor: '#ef4444', backgroundColor: '#fef2f2', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                : { borderColor: '#d4d4d4', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                ? { borderColor: '#177858', backgroundColor: '#edf8f1', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                : { borderColor: '#b9cfc1', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
               }
             >
               <input {...getInputProps()} />
               <div className="flex flex-col items-center justify-center space-y-1">
                 <HiPlus className="w-6 h-6 text-primary-500" />
-                <p className="text-xs text-neutral-600">Add</p>
+                <p className="text-xs text-neutral-600">添加图片</p>
               </div>
             </div>
           )}
@@ -223,20 +223,20 @@ export function MultiImageUpload({
               key={garment.id}
               className="relative flex-shrink-0 w-32 h-32 rounded-lg overflow-hidden border-2 group"
               style={{ 
-                borderColor: '#e5e5e5',
+                borderColor: '#d5e5da',
                 boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)'
               }}
             >
               <img
                 src={garment.preview}
-                alt={`Garment ${garment.id}`}
+                alt={`商品参考图 ${garment.id}`}
                 className="w-full h-full object-cover"
               />
               <button
                 onClick={() => handleRemove(garment.id)}
                 className="absolute top-1 right-1 bg-primary-500 text-white rounded-full p-1 hover:bg-primary-600 transition-all opacity-0 group-hover:opacity-100"
                 style={{ boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)' }}
-                aria-label="Remove image"
+                aria-label="移除图片"
               >
                 <HiXMark className="w-3 h-3" />
               </button>
@@ -272,8 +272,8 @@ export function MultiImageUpload({
                   : 'border-neutral-300 hover:border-primary-400 hover:bg-neutral-50'
               )}
               style={isDragActive 
-                ? { borderColor: '#ef4444', backgroundColor: '#fef2f2', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                : { borderColor: '#d4d4d4', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                ? { borderColor: '#177858', backgroundColor: '#edf8f1', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                : { borderColor: '#b9cfc1', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
               }
             >
               <input {...getInputProps()} />
@@ -282,7 +282,7 @@ export function MultiImageUpload({
                   <HiPlus className="w-6 h-6 text-primary-500" />
                 </div>
                 <p className="text-sm font-medium text-neutral-700 text-center">
-                  {isDragActive ? 'Drop here' : 'Upload'}
+                  {isDragActive ? '拖放到这里' : '上传图片'}
                 </p>
               </div>
             </div>
@@ -294,20 +294,20 @@ export function MultiImageUpload({
               key={garment.id}
               className="relative mb-4 break-inside-avoid rounded-lg overflow-hidden border-2 group"
               style={{ 
-                borderColor: '#e5e5e5',
+                borderColor: '#d5e5da',
                 boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)'
               }}
             >
               <img
                 src={garment.preview}
-                alt={`Garment ${garment.id}`}
+                alt={`商品参考图 ${garment.id}`}
                 className="w-full h-auto object-cover"
               />
               <button
                 onClick={() => handleRemove(garment.id)}
                 className="absolute top-2 right-2 bg-primary-500 text-white rounded-full p-1.5 hover:bg-primary-600 transition-all opacity-0 group-hover:opacity-100"
                 style={{ boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)' }}
-                aria-label="Remove image"
+                aria-label="移除图片"
               >
                 <HiXMark className="w-4 h-4" />
               </button>
@@ -343,8 +343,8 @@ export function MultiImageUpload({
                   : 'border-neutral-300 hover:border-primary-400 hover:bg-neutral-50'
               )}
               style={isDragActive 
-                ? { borderColor: '#ef4444', backgroundColor: '#fef2f2', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                : { borderColor: '#d4d4d4', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                ? { borderColor: '#177858', backgroundColor: '#edf8f1', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                : { borderColor: '#b9cfc1', backgroundColor: '#ffffff', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
               }
             >
               <input {...getInputProps()} />
@@ -358,20 +358,20 @@ export function MultiImageUpload({
               key={garment.id}
               className="relative w-20 h-20 rounded-lg overflow-hidden border-2 group"
               style={{ 
-                borderColor: '#e5e5e5',
+                borderColor: '#d5e5da',
                 boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)'
               }}
             >
               <img
                 src={garment.preview}
-                alt={`Garment ${garment.id}`}
+                alt={`商品参考图 ${garment.id}`}
                 className="w-full h-full object-cover"
               />
               <button
                 onClick={() => handleRemove(garment.id)}
                 className="absolute top-0 right-0 bg-primary-500 text-white rounded-full p-0.5 hover:bg-primary-600 transition-all opacity-0 group-hover:opacity-100"
                 style={{ boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)' }}
-                aria-label="Remove image"
+                aria-label="移除图片"
               >
                 <HiXMark className="w-3 h-3" />
               </button>

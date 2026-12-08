@@ -34,14 +34,14 @@ export default function HistoryDetailPage() {
   const detail = record?.id === id ? record : null
   return (
     <main className="mx-auto max-w-7xl space-y-5 px-4 py-7 sm:px-6 lg:py-10">
-      <Link className="text-sm font-medium text-neutral-600 hover:text-red-700" href="/history">← 返回历史</Link>
+      <Link className="text-sm font-medium text-neutral-600 hover:text-emerald-700" href="/history">← 返回历史</Link>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">试穿详情</h1>
           {detail && <p className="mt-1 text-sm text-neutral-600">{dateLabel(detail.created_at)} · {providerLabel(detail.provider)}</p>}
         </div>
         {detail?.model && (
-          <Link href={`/?history=${detail.id}`} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+          <Link href={`/?history=${detail.id}`} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
             用这套素材再生成
           </Link>
         )}

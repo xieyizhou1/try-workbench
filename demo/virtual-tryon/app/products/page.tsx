@@ -133,7 +133,7 @@ export default function ProductsPage() {
         {selected.length > 0 && (
           <div className="flex items-center gap-3">
             <button type="button" className="text-sm text-neutral-600 underline" onClick={() => setSelected([])}>清空</button>
-            <Link href={`/?products=${selected.join(',')}`} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+            <Link href={`/?products=${selected.join(',')}`} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
               带入试穿（{selected.length}/{maxSelected}）
             </Link>
           </div>
@@ -149,7 +149,7 @@ export default function ProductsPage() {
           {visible.map(product => {
             const checked = selected.includes(product.id)
             return (
-              <article key={product.id} className={`min-w-0 overflow-hidden rounded-xl border bg-white ${checked ? 'border-red-600 ring-1 ring-red-600' : 'border-neutral-200'}`}>
+              <article key={product.id} className={`min-w-0 overflow-hidden rounded-xl border bg-white ${checked ? 'border-emerald-600 ring-1 ring-emerald-600' : 'border-neutral-200'}`}>
                 <label className="relative block">
                   <Image unoptimized width={480} height={480} src={assetUrl(product.image)} alt={product.name} loading="lazy" className="aspect-square w-full bg-neutral-100 object-contain" />
                   {!product.archived && (
@@ -158,14 +158,14 @@ export default function ProductsPage() {
                         const selectedNow = event.currentTarget.checked
                         setSelected(current => selectedNow ? [...current, product.id] : current.filter(id => id !== product.id))
                       }}
-                      className="absolute right-2 top-2 h-5 w-5 accent-red-600" />
+                      className="absolute right-2 top-2 h-5 w-5 accent-emerald-600" />
                   )}
                 </label>
                 <div className="space-y-1 p-3">
                   <h2 title={product.name} className="truncate text-sm font-semibold">{product.name}</h2>
                   <p className="text-xs text-neutral-500">{categoryLabel(product.category)}</p>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 pt-2 text-xs">
-                    <button type="button" className="font-medium text-red-700 hover:underline" disabled={busy} onClick={() => openEditor(product)}>编辑</button>
+                    <button type="button" className="font-medium text-emerald-700 hover:underline" disabled={busy} onClick={() => openEditor(product)}>编辑</button>
                     <button type="button" className="text-neutral-600 hover:underline" disabled={busy} onClick={() => void toggleArchive(product)}>
                       {product.archived ? '恢复' : '归档'}
                     </button>

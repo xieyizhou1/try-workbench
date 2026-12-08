@@ -113,6 +113,10 @@ class HeicUploadTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         response = self.client.post('/api/v1/workspace/products', data={'name': 'broken', 'category': 'top'}, files={'image': ('broken.jpg', broken, 'image/jpeg')})
         self.assertEqual(response.status_code, 400)
+        with patch.object(api_server, 'generate_media_mcp_tryon') as generate:
+            response = self.client.post('/api/v1/virtual-tryon', data={'provider': 'media-mcp'}, files=[('model_image', ('broken.jpg', broken, 'image/jpeg')), ('garment_images', ('good.heic', self.heic, 'image/heic'))])
+            self.assertEqual(response.status_code, 400)
+            generate.assert_not_called()
 
     def test_catalog_size_limit_and_invalid_tryon_do_not_call_mcp(self):
         response = self.client.post('/api/v1/workspace/products', data={'name': 'too big', 'category': 'top'}, files={'image': ('big.heic', b'x' * (12 * 1024 * 1024 + 1), 'image/heic')})

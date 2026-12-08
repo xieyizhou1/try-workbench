@@ -30,6 +30,10 @@ curl -fsS http://127.0.0.1:3100/api/v1/workspace/products
 
 ## 素材与数据
 
+- 支持 iPhone 的 HEIC/HEIF 照片。浏览器选择后会先上传到服务器转换为 JPG，再进行预览、保存或试穿，无需修改手机相机设置。转换接口不保存原 HEIC 文件；转换后不保留 EXIF/GPS 元数据。
+- 人物/商品参考图每张最大 20 MB，商品库每张最大 12 MB；最多 5000 万像素。HEIC 转换后的 JPG 也受同一大小限制。MOV 视频和 Live Photo 动画不支持，只处理照片主图。
+- 本工作台 API 的安装依赖为 `requirements-server.txt`（包含 HEIC 解码插件）。根目录 `requirements.txt` 为上游 GPU 流程保留，不用于部署此工作台 API。
+
 - `workspace` 卷存放 SQLite 数据库和商品、历史图片，`generated` 卷存放原流程落盘的成片。备份时一起保留两个卷。
 - 预设模特可放入 `model-presets` 卷。应用读取 JPG、PNG 或 WebP。服务启动后可用 `docker compose cp ./model.jpg api:/app/model-presets/model.jpg` 添加。
 - 初始化后，商品库和历史为空。部署仓库不包含本机的数据库、试穿图、预设素材和密钥。尽量保持这三个数据卷持久化，重建应用时使用 `docker compose up -d --build`。

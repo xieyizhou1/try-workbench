@@ -37,6 +37,8 @@ export function ImageUpload({
   const [preview, setPreview] = useState<string | null>(previewUrl || null)
   const currentFileRef = useRef<File | null>(null)
   const { prepare, processing, error, setError } = useImagePreparation(onProcessingChange)
+  const selection = useRef(currentImage)
+  selection.current = currentImage
 
   useEffect(() => {
     // Reset preview if no image
@@ -76,11 +78,17 @@ export function ImageUpload({
   const onDrop = useCallback(
     async (acceptedFiles: File[]) => {
       if (acceptedFiles.length > 0) {
+        const before = selection.current
         const prepared = await prepare(acceptedFiles.slice(0, 1))
-        if (prepared) onImageChange(prepared[0])
+        if (!prepared) return
+        if (selection.current !== before) {
+          setError('人物照片已变化，请重新上传')
+          return
+        }
+        onImageChange(prepared[0])
       }
     },
-    [onImageChange, prepare]
+    [onImageChange, prepare, setError]
   )
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({

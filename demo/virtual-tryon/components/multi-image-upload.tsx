@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState, useEffect } from 'react'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { HiPhoto, HiXMark, HiPlus } from 'react-icons/hi2'
 import { cn } from '@/lib/utils'
@@ -41,6 +41,8 @@ export function MultiImageUpload({
 }: MultiImageUploadProps) {
   const [garmentImages, setGarmentImages] = useState<GarmentImage[]>([])
   const { prepare, processing, error, setError } = useImagePreparation(onProcessingChange)
+  const selection = useRef({ files: currentImages, max: maxFiles })
+  selection.current = { files: currentImages, max: maxFiles }
 
   useEffect(() => {
     const images = currentImages.map((file, index) => ({
@@ -54,10 +56,16 @@ export function MultiImageUpload({
 
   const onDrop = useCallback(
     async (acceptedFiles: File[]) => {
-      const prepared = await prepare(acceptedFiles.slice(0, Math.max(0, maxFiles - currentImages.length)))
-      if (prepared) onImagesChange([...currentImages, ...prepared].slice(0, maxFiles))
+      const before = selection.current
+      const prepared = await prepare(acceptedFiles.slice(0, Math.max(0, before.max - before.files.length)))
+      if (!prepared) return
+      if (selection.current.files !== before.files || selection.current.max !== before.max) {
+        setError('素材选择或图片数量限制已变化，请重新上传')
+        return
+      }
+      onImagesChange([...before.files, ...prepared].slice(0, before.max))
     },
-    [currentImages, maxFiles, onImagesChange, prepare]
+    [onImagesChange, prepare, setError]
   )
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({

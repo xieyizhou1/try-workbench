@@ -1,0 +1,24 @@
+{
+  "id": "LEARN-2026-HEIC-INPUT",
+  "title": "Image headers are not proof of decodable upload pixels",
+  "severity": "medium",
+  "symptom": "Header-valid truncated JPEG could pass normalization and catalog validation during HEIC implementation review",
+  "root_cause": "Pillow JPEG verify checks headers without decoding compressed pixels",
+  "escape_path": "Existing validation lacked a truncated scan-data fixture",
+  "fix": "Perform full pixel loading inside the bounded decode semaphore before returning any non-HEIF upload",
+  "recurrence_count": 1,
+  "guardrails": [
+    {"type": "regression_test", "path": "tests/test_heic_upload.py", "ci_check": "HEIC upload regression / upload-and-build", "status": "enforced", "evidence": "Truncated JPEG must return 400 at normalization, catalog and tryon; mocked MCP must not be called"},
+    {"type": "ci_gate", "path": ".github/workflows/heic-regression.yml", "ci_check": "HEIC upload regression / upload-and-build", "status": "enforced", "evidence": "CI executes this record's required commands through scripts/verify-upload-learning.py"}
+  ],
+  "verification_commands": [
+    {"name": "backend", "cwd": ".", "argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_heic*.py", "-v"], "required": true},
+    {"name": "frontend", "cwd": ".", "argv": ["node", "--experimental-strip-types", "--test", "tests/test_image_upload.mjs"], "required": true}
+  ],
+  "documentation": ["docs/requirements/heic-upload.md", "docs/implementation/heic-upload.md"],
+  "skill_promotion": {"status": "not_needed", "reason": "Project-local input normalization and regression boundary"},
+  "remaining_risk": "Device-specific iPhone camera variants and paid generation remain outside these fixtures",
+  "owner": "try-workbench",
+  "verified_at": "2026-12-08T03:30:58Z",
+  "status": "enforced"
+}

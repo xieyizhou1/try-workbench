@@ -1,0 +1,24 @@
+"""Validate the image-input learning record and execute a selected CI guardrail."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+
+parser = argparse.ArgumentParser()
+parser.add_argument('name', choices=['backend', 'frontend'])
+parser.add_argument('--validate-only', action='store_true')
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[1]
+record = json.loads((root / 'state/learning-registry/LEARN-2026-HEIC-INPUT.json').read_text())
+if record['status'] != 'enforced' or not record['guardrails']:
+    raise SystemExit('Upload learning guardrail is not enforced')
+for guardrail in record['guardrails']:
+    if not (root / guardrail['path']).is_file():
+        raise SystemExit('Missing guardrail: ' + guardrail['path'])
+command = next(item for item in record['verification_commands'] if item['name'] == args.name)
+cwd = (root / command['cwd']).resolve()
+if not cwd.is_relative_to(root) or not command['required'] or not all(isinstance(arg, str) for arg in command['argv']):
+    raise SystemExit('Invalid required verification command')
+print('Validated required upload guardrail: ' + args.name, flush=True)
+if not args.validate_only:
+    subprocess.run(command['argv'], cwd=cwd, check=True)

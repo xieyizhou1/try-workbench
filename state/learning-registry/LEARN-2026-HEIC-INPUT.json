@@ -12,7 +12,7 @@
     {"type": "ci_gate", "path": ".github/workflows/heic-regression.yml", "ci_check": "HEIC upload regression / upload-and-build", "status": "enforced", "evidence": "CI executes this record's required commands through scripts/verify-upload-learning.py"}
   ],
   "verification_commands": [
-    {"name": "backend", "cwd": ".", "argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_heic*.py", "-v"], "required": true},
+    {"name": "backend", "cwd": ".", "argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"], "required": true},
     {"name": "frontend", "cwd": ".", "argv": ["node", "--experimental-strip-types", "--test", "tests/test_image_upload.mjs"], "required": true}
   ],
   "documentation": ["docs/requirements/heic-upload.md", "docs/implementation/heic-upload.md"],

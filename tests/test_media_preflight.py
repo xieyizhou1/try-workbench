@@ -16,6 +16,7 @@ class PreflightFailureTests(unittest.TestCase):
             ('connect', requests.ReadTimeout(), '连接媒体服务', 504),
             ('upload_2', requests.ConnectionError(), '上传第 2 张参考图', 502),
             ('prepare', KeyError('result'), '准备生成方案', 502),
+            ('prepare', adapter.MediaMcpError('upstream refusal', upstream_status=403), '准备生成方案', 502),
         ]
         for failure, cause, label, status in cases:
             with self.subTest(failure=failure):
@@ -31,15 +32,20 @@ class PreflightFailureTests(unittest.TestCase):
                     def call_tool(self, name, args, **kwargs):
                         calls.append(name)
                         if name == 'prepare_image': raise cause
-                        self.fail('unexpected submit')
+                        raise AssertionError('unexpected submit')
                 with patch.dict('os.environ', {'MEDIA_MCP_URL': 'https://example.test/mcp', 'MEDIA_MCP_TOKEN': 'test-only-credential'}):
                     with patch.object(adapter, 'MediaMcp', Client):
-                        with self.assertRaises(adapter.MediaMcpError) as error:
-                            adapter.generate_media_mcp_tryon(files, 'private test prompt')
+                        with self.assertLogs('media_mcp_adapter', level='WARNING') as logs:
+                            with self.assertRaises(adapter.MediaMcpError) as error:
+                                adapter.generate_media_mcp_tryon(files, 'private test prompt')
                 self.assertEqual(error.exception.status_code, status)
                 self.assertIn(label, str(error.exception))
                 self.assertIn('尚未提交', str(error.exception))
                 self.assertNotIn('submit_image', calls)
+                self.assertIn('media_preflight_failed', logs.output[0])
+                self.assertNotIn('test-only-credential', logs.output[0])
+                self.assertNotIn('private test prompt', logs.output[0])
+                self.assertNotIn('https://', logs.output[0])
 
 
 if __name__ == '__main__':

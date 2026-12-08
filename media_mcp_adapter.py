@@ -3,6 +3,8 @@ import io
 import json
 import math
 import os
+import logging
+import time
 from itertools import count
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -20,9 +22,10 @@ ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 
 class MediaMcpError(RuntimeError):
-    def __init__(self, message, *, status_code=502):
+    def __init__(self, message, *, status_code=502, upstream_status=None):
         super().__init__(message)
         self.status_code = status_code
+        self.upstream_status = upstream_status
 
 
 class MediaMcp:
@@ -111,7 +114,7 @@ class MediaMcp:
 
 def _check_status(response, action):
     if not 200 <= response.status_code < 300:
-        raise MediaMcpError(f"Media MCP {action} returned HTTP {response.status_code}.")
+        raise MediaMcpError(f"Media MCP {action} returned HTTP {response.status_code}.", upstream_status=response.status_code)
 
 
 def _get_image_url(result):
@@ -184,12 +187,16 @@ def generate_media_mcp_tryon(files, prompt):
 
     with requests.Session() as session:
         client = MediaMcp(session, endpoint, token)
+        reference = uuid4().hex[:12]
+        started = time.monotonic()
+        stage, label = 'connect', '连接媒体服务'
         try:
             client.connect()
-            media = [
-                {"type": "reference_image", "asset_id": client.upload_image(filename, data, mime_type)}
-                for filename, data, mime_type in references
-            ]
+            media = []
+            for index, (filename, data, mime_type) in enumerate(references, start=1):
+                stage, label = f'upload_{index}', f'上传第 {index} 张参考图'
+                media.append({"type": "reference_image", "asset_id": client.upload_image(filename, data, mime_type)})
+            stage, label = 'prepare', '准备生成方案'
             plan = client.call_tool("prepare_image", {
                 "model": MEDIA_MODEL,
                 "prompt": prompt,
@@ -202,8 +209,28 @@ def generate_media_mcp_tryon(files, prompt):
             plan_digest = plan.get("plan_digest")
             if not plan_digest or plan.get("submitted") is not False:
                 raise MediaMcpError("Media MCP did not return a valid unsubmitted image plan.")
-        except (requests.RequestException, KeyError, ValueError) as exc:
-            raise MediaMcpError("Media MCP could not upload the references or prepare the image.") from exc
+        except (requests.RequestException, KeyError, ValueError, MediaMcpError) as exc:
+            upstream_status = getattr(exc, 'upstream_status', None)
+            missing = exc.args[0] if isinstance(exc, KeyError) and exc.args and exc.args[0] in {'result', 'asset_id', 'protocolVersion'} else '-'
+            logging.getLogger(__name__).warning(
+                'media_preflight_failed ref=%s stage=%s error=%s upstream_status=%s missing_field=%s elapsed_ms=%d',
+                reference, stage, type(exc).__name__, upstream_status or '-', missing,
+                int((time.monotonic() - started) * 1000),
+            )
+            if isinstance(exc, requests.Timeout):
+                reason, status = '媒体服务响应超时', 504
+            elif isinstance(exc, requests.ConnectionError):
+                reason, status = '媒体服务连接中断', 502
+            elif isinstance(exc, (KeyError, ValueError)):
+                reason, status = '媒体服务响应格式异常', 502
+            else:
+                reason, status = '媒体服务预检失败', 502
+            if isinstance(upstream_status, int):
+                reason += f'（HTTP {upstream_status}）'
+            raise MediaMcpError(
+                f'{reason}：{label}。尚未提交生成任务，请稍后重试。参考编号：{reference}',
+                status_code=status,
+            ) from exc
 
         submission_key = uuid4().hex
         try:

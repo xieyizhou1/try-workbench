@@ -105,6 +105,15 @@ class HeicUploadTests(unittest.TestCase):
             self.assertEqual(response.content, data)
             self.assertEqual(response.headers['content-type'], media_type)
 
+    def test_truncated_jpeg_is_rejected_before_catalog_or_mcp(self):
+        output = io.BytesIO()
+        Image.new('RGB', (32, 48), 'green').save(output, format='JPEG')
+        broken = output.getvalue()[:-20]
+        response = self.client.post('/api/v1/images/normalize', files={'image': ('broken.jpg', broken, 'image/jpeg')})
+        self.assertEqual(response.status_code, 400)
+        response = self.client.post('/api/v1/workspace/products', data={'name': 'broken', 'category': 'top'}, files={'image': ('broken.jpg', broken, 'image/jpeg')})
+        self.assertEqual(response.status_code, 400)
+
     def test_catalog_size_limit_and_invalid_tryon_do_not_call_mcp(self):
         response = self.client.post('/api/v1/workspace/products', data={'name': 'too big', 'category': 'top'}, files={'image': ('big.heic', b'x' * (12 * 1024 * 1024 + 1), 'image/heic')})
         self.assertEqual(response.status_code, 413)

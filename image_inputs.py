@@ -38,6 +38,9 @@ def _normalize_image(data: bytes, filename: str | None, max_bytes: int) -> Image
             if image.format != 'HEIF':
                 media_type = Image.MIME[image.format]
                 image.verify()
+                # JPEG verify() checks headers only; force pixel decoding too.
+                with Image.open(io.BytesIO(data)) as decoded:
+                    decoded.load()
                 return ImageInput(data, name, media_type)
             # pillow-heif reads the primary photo and applies HEIF orientation;
             # exif_transpose also handles any remaining EXIF orientation.

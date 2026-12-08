@@ -13,9 +13,9 @@ HEIC 转换、商品库、模拟试穿链路已实现并部署。用户手机实
 | AC-3 商品库兼容 | workspace_store.py；隔离数据库真实 HEIC 保存与 JPEG 读取测试 | 完成 |
 | AC-4 试穿/历史 JPEG | api_server.py；mock MCP 实际执行接口和历史读取，不产生收费 | 完成 |
 | AC-5 输入边界 | 空/坏/视频伪装/截断 JPEG/输入字节/像素/输出字节限制及 JPG/PNG/WebP 回归 | 完成 |
-| AC-6 构建/审查/部署 | 生产 build/typecheck；独立审查 PASS；健康和公网 smoke；提交、远端测试分支同步为收尾要求 | 运行检查通过，Git 同步单独核对 |
+| AC-6 构建/审查/部署 | 生产 build/typecheck；独立审查 PASS；健康和公网 smoke；测试分支 push 并 0/0 对齐；代码版本 13565c0 的 GitHub CI 47994848931 success | 完成 |
 
-按完整条目保守计数，当前 4/6（67%）；AC-2 与 AC-6 全部收尾前，不标记基本完成。媒体瞬时失败的定位见 ../requirements/media-preflight-errors.md；不能用本次免费预检通过替代用户真实出图验收。
+按完整条目保守计数，当前 5/6（83%）；AC-2 手机回归确认前，不标记基本完成。媒体瞬时失败的定位见 ../requirements/media-preflight-errors.md；不能用本次免费预检通过替代用户真实出图验收。此处更新仅补文档，运行代码与已通过 CI 的 13565c0 一致。
 
 ## 新鲜验证记录
 

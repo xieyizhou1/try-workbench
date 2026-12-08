@@ -1,0 +1,18 @@
+{
+  "id": "LEARN-2026-MEDIA-PREFLIGHT",
+  "title": "Preserve safe failure stages without asserting unknown submission outcomes",
+  "severity": "medium",
+  "symptom": "User sees generic English preflight failure after tens of seconds",
+  "root_cause": "Historical transport or response fault remains unknown; broad wrapping demonstrably discarded stage and exception type",
+  "escape_path": "Only initialize/tools-list smoke existed; no stage-safe failure logging",
+  "fix": "Add sanitized Chinese stage diagnostics, timeout classification and a separate untrusted-submission-state guard",
+  "recurrence_count": 1,
+  "guardrails": [{"type": "regression_test", "path": "tests/test_media_preflight.py", "ci_check": "HEIC upload regression / upload-and-build", "status": "enforced", "evidence": "Simulated connection/upload/prepare failures and untrusted states never call submit_image"}],
+  "verification_commands": [{"name": "backend", "cwd": ".", "argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"], "required": true}],
+  "documentation": ["docs/requirements/media-preflight-errors.md", "docs/implementation/heic-upload.md"],
+  "skill_promotion": {"status": "not_needed", "reason": "Project-specific MCP client contract"},
+  "remaining_risk": "Await user retry with reference identifier; historical failure not reproduced and real generation not accepted",
+  "owner": "try-workbench",
+  "verified_at": "2026-12-08T05:28:05Z",
+  "status": "draft"
+}

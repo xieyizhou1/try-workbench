@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct Asset: Codable, Hashable, Identifiable, Sendable {
     let url: String
@@ -38,6 +39,24 @@ struct Product: Decodable, Identifiable, Sendable {
     let category: GarmentCategory
     let image: Asset
     let archived: Bool
+    let updatedAt: String?
+}
+
+struct ProductDraft: Identifiable, Sendable {
+    let photo: LocalPhoto
+    var name: String
+    var category: GarmentCategory = .other
+    var id: UUID { photo.id }
+
+    init(photo: LocalPhoto) {
+        self.photo = photo
+        name = URL(fileURLWithPath: photo.filename).deletingPathExtension().lastPathComponent
+    }
+}
+
+struct ProductBatchResult: Decodable, Sendable {
+    let added: [Product]
+    let existing: [Product]
 }
 
 struct HistoryItem: Decodable, Identifiable, Sendable {
@@ -60,10 +79,11 @@ struct HistoryDetail: Decodable, Sendable {
 }
 
 struct TryOnJob: Decodable, Identifiable, Sendable {
-    enum State: String, Decodable, Sendable {
+    enum State: String, Decodable, CaseIterable, Identifiable, Sendable {
         case queued, running, succeeded, failed, uncertain
 
         var isActive: Bool { self == .queued || self == .running }
+        var id: Self { self }
         var label: String {
             switch self {
             case .queued: return "正在排队"
@@ -91,6 +111,33 @@ struct HistoryPage: Decodable, Sendable {
     let hasMore: Bool
 }
 
+struct TryOnRecord: Decodable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let note: String
+    let state: TryOnJob.State
+    let provider: String
+    let message: String?
+    let createdAt: String
+    let updatedAt: String
+    let garmentCount: Int
+    let result: Asset?
+    let model: Asset?
+    let garments: [Asset]?
+
+    var displayName: String { title.isEmpty ? "试穿任务" : title }
+    var date: Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: createdAt) ?? ISO8601DateFormatter().date(from: createdAt)
+    }
+}
+
+struct RecordsPage: Decodable, Sendable {
+    let items: [TryOnRecord]
+    let hasMore: Bool
+}
+
 enum WorkspaceError: LocalizedError, Equatable {
     case invalidServer
     case invalidPhoto
@@ -114,6 +161,7 @@ final class LocalPhoto: Identifiable, @unchecked Sendable {
     let file: URL
     let filename: String
     let mimeType: String
+    let fingerprint: SHA256.Digest
     private let folder: URL
 
     init(copying source: URL, filename: String, mimeType: String) throws {
@@ -124,6 +172,7 @@ final class LocalPhoto: Identifiable, @unchecked Sendable {
         let destination = folder.appendingPathComponent(name, isDirectory: false)
         do {
             try FileManager.default.copyItem(at: source, to: destination)
+            fingerprint = SHA256.hash(data: try Data(contentsOf: destination, options: .mappedIfSafe))
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error
@@ -203,6 +252,29 @@ struct WorkspaceAPI: Sendable {
         try await json("/api/v1/workspace/history/\(id)")
     }
 
+    func records(offset: Int, state: TryOnJob.State?, term: String, day: DateInterval?) async throws -> RecordsPage {
+        var query = URLComponents()
+        query.queryItems = [
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "q", value: term),
+        ]
+        if let state { query.queryItems?.append(URLQueryItem(name: "state", value: state.rawValue)) }
+        if let day {
+            query.queryItems?.append(URLQueryItem(name: "since", value: day.start.ISO8601Format()))
+            query.queryItems?.append(URLQueryItem(name: "before", value: day.end.ISO8601Format()))
+        }
+        return try await json("/api/v1/workspace/records?" + (query.percentEncodedQuery ?? ""))
+    }
+
+    func record(_ id: String) async throws -> TryOnRecord {
+        try await json("/api/v1/workspace/records/\(id)")
+    }
+
+    func labelRecord(_ id: String, title: String, note: String) async throws -> TryOnRecord {
+        try await json("/api/v1/workspace/records/\(id)", method: "PATCH",
+                       body: JSONEncoder().encode(["title": title, "note": note]))
+    }
+
     func jobs() async throws -> [TryOnJob] {
         struct Items: Decodable { let items: [TryOnJob] }
         let result: Items = try await json("/api/v1/mobile/jobs")
@@ -231,6 +303,19 @@ struct WorkspaceAPI: Sendable {
         )
     }
 
+    func saveProducts(_ drafts: [ProductDraft]) async throws -> ProductBatchResult {
+        let fields = drafts.flatMap { [("names", $0.name), ("categories", $0.category.rawValue)] }
+        return try await multipart("/api/v1/workspace/products/batch", method: "POST", fields: [:],
+                                   photos: drafts.map { ("images", $0.photo) }, repeatedFields: fields)
+    }
+
+    func setProductsArchived(_ ids: [String], archived: Bool) async throws {
+        struct Change: Encodable { let ids: [String]; let archived: Bool }
+        struct Result: Decodable { let updated: Int }
+        let body = try JSONEncoder().encode(Change(ids: ids, archived: archived))
+        let _: Result = try await json("/api/v1/workspace/products/batch-archive", method: "PATCH", body: body)
+    }
+
     func photo(_ asset: Asset) async throws -> LocalPhoto {
         let (downloaded, response) = try await network.download(for: request(asset.url))
         defer { try? FileManager.default.removeItem(at: downloaded) }
@@ -253,19 +338,25 @@ struct WorkspaceAPI: Sendable {
         return request
     }
 
-    private func json<T: Decodable>(_ path: String) async throws -> T {
-        let (data, response) = try await network.data(for: request(path))
+    private func json<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
+        var urlRequest = try request(path, method: method)
+        if let body {
+            urlRequest.httpBody = body
+            urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await network.data(for: urlRequest)
         try verify(response, body: data)
         return try WorkspaceAPI.decode(T.self, data)
     }
 
     private func multipart<T: Decodable>(
-        _ path: String, method: String, fields: [String: String], photos: [(String, LocalPhoto)]
+        _ path: String, method: String, fields: [String: String], photos: [(String, LocalPhoto)],
+        repeatedFields: [(String, String)] = []
     ) async throws -> T {
         let boundary = UUID().uuidString
         var urlRequest = try request(path, method: method)
         urlRequest.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        let body = try MultipartBody.build(boundary: boundary, fields: fields, photos: photos)
+        let body = try MultipartBody.build(boundary: boundary, fields: fields, photos: photos, repeatedFields: repeatedFields)
         defer { try? FileManager.default.removeItem(at: body) }
         let (data, response) = try await network.upload(for: urlRequest, fromFile: body)
         try verify(response, body: data)
@@ -290,7 +381,8 @@ struct WorkspaceAPI: Sendable {
 }
 
 enum MultipartBody {
-    static func build(boundary: String, fields: [String: String], photos: [(String, LocalPhoto)]) throws -> URL {
+    static func build(boundary: String, fields: [String: String], photos: [(String, LocalPhoto)],
+                      repeatedFields: [(String, String)] = []) throws -> URL {
         let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         guard FileManager.default.createFile(atPath: target.path, contents: nil) else {
             throw WorkspaceError.invalidPhoto
@@ -302,7 +394,7 @@ enum MultipartBody {
         func write(_ string: String) throws {
             try writer.write(contentsOf: Data(string.utf8))
         }
-        for (key, value) in fields.sorted(by: { $0.key < $1.key }) {
+        for (key, value) in fields.sorted(by: { $0.key < $1.key }).map({ ($0.key, $0.value) }) + repeatedFields {
             try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n")
         }
         for (key, photo) in photos {

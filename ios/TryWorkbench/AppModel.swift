@@ -74,6 +74,7 @@ final class AppModel: ObservableObject {
     @Published var notice: String?
     @Published private(set) var sessionID = UUID()
     @Published private(set) var uncertainUpload = false
+    @Published private(set) var catalogRevision = UUID()
 
     private var pendingID: UUID?
     private var requestID: UUID?
@@ -162,14 +163,31 @@ final class AppModel: ObservableObject {
     }
 
     func append(_ photos: [LocalPhoto]) {
+        var fingerprints = Set(garments.map(\.fingerprint))
+        let unique = photos.filter { fingerprints.insert($0.fingerprint).inserted }
         let available = max(0, maxGarments - garments.count)
-        garments.append(contentsOf: photos.prefix(available))
-        if photos.count > available { notice = "一次最多可选择 \(maxGarments) 件商品。" }
+        garments.append(contentsOf: unique.prefix(available))
+        if unique.count > available { notice = "一次最多可选择 \(maxGarments) 件商品。" }
+        else if unique.count < photos.count { notice = "已跳过重复的商品图。" }
     }
+
+    func containsGarment(_ image: Asset) -> Bool {
+        guard let storedID = image.url.split(separator: "/").last else { return false }
+        return garments.contains { photo in
+            storedID == photo.fingerprint.map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    func catalogChanged() { catalogRevision = UUID() }
 
     func addProducts(_ products: [Product]) async -> Bool {
         guard let api, !busy, !products.isEmpty else { return false }
-        guard garments.count + products.count <= maxGarments else {
+        let newProducts = products.filter { !containsGarment($0.image) }
+        guard !newProducts.isEmpty else {
+            notice = "所选商品已经在试穿页。"
+            return false
+        }
+        guard garments.count + newProducts.count <= maxGarments else {
             notice = "一次最多可选择 \(maxGarments) 件商品，当前已选 \(garments.count) 件。"
             return false
         }
@@ -177,7 +195,7 @@ final class AppModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            let photos = try await loadPhotos(products.map(\.image), from: api)
+            let photos = try await loadPhotos(newProducts.map(\.image), from: api)
             guard sessionID == session else { return false }
             append(photos)
             tab = .fitting
@@ -199,25 +217,30 @@ final class AppModel: ObservableObject {
         } catch { show(error) }
     }
 
-    func reuse(_ detail: HistoryDetail) async {
-        guard let api, let model = detail.model, !busy else { return }
-        guard detail.garments.count <= maxGarments else {
+    @discardableResult
+    func reuse(model person: Asset, garments assets: [Asset]) async -> Bool {
+        guard let api, !busy, !assets.isEmpty else { return false }
+        guard assets.count <= maxGarments else {
             notice = "这笔历史的商品数量超过当前工作台上限。"
-            return
+            return false
         }
         let session = sessionID
         busy = true
         defer { busy = false }
         do {
-            async let person = api.photo(model)
-            async let items = loadPhotos(detail.garments, from: api)
-            let (loadedPerson, loadedItems) = try await (person, items)
-            guard sessionID == session else { return }
+            async let photo = api.photo(person)
+            async let items = loadPhotos(assets, from: api)
+            let (loadedPerson, loadedItems) = try await (photo, items)
+            guard sessionID == session else { return false }
             modelPhoto = loadedPerson
             garments = loadedItems
             if currentJob?.state.isActive != true { result = nil }
             tab = .fitting
-        } catch { show(error) }
+            return true
+        } catch {
+            show(error)
+            return false
+        }
     }
 
     func submit() async {

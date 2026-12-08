@@ -174,6 +174,53 @@ class MobileAPITest(unittest.TestCase):
             self.assertEqual(recovered["state"], "uncertain")
             self.fake.assert_not_called()
 
+    def test_catalog_batch_deduplicates_and_archive_is_atomic(self):
+        path = "/api/v1/workspace/products"
+        data = {"names": ["白 T", "卡其裤"], "categories": ["top", "bottom"]}
+        images = [("images", ("top.png", photo("white"), "image/png")),
+                  ("images", ("pants.png", photo("tan"), "image/png"))]
+        with TestClient(api_server.app) as client:
+            registered = client.post(path + "/batch", headers=AUTH, data=data, files=images)
+            self.assertEqual(registered.status_code, 201, registered.text)
+            ids = [item["id"] for item in registered.json()["added"]]
+            self.assertEqual(len(ids), 2)
+            duplicate = client.post(path + "/batch", headers=AUTH, data=data, files=images).json()
+            self.assertEqual(duplicate["added"], [])
+            self.assertEqual([item["id"] for item in duplicate["existing"]], ids)
+            archive_path = path + "/batch-archive"
+            rejected = client.patch(archive_path, headers=AUTH, json={"ids": ids + ["missing"], "archived": True})
+            self.assertEqual(rejected.status_code, 404)
+            self.assertEqual(len(client.get(path, headers=AUTH).json()), 2)
+            for archived in (True, False):
+                response = client.patch(archive_path, headers=AUTH, json={"ids": ids, "archived": archived})
+                self.assertEqual(response.json(), {"updated": 2})
+                self.assertEqual(len(client.get(path, headers=AUTH).json()), 0 if archived else 2)
+            self.fake.assert_not_called()
+
+    def test_history_includes_success_and_uncertain_originals_and_search(self):
+        success, uncertain = str(uuid4()), str(uuid4())
+        path = "/api/v1/workspace/records"
+        with TestClient(api_server.app) as client:
+            self.assertEqual(self.enqueue(client, success).status_code, 202)
+            self.assertEqual(self.terminal(client, success)["state"], "succeeded")
+            self.fake.side_effect = api_server.MediaMcpOutcomeUncertain("供应商任务参考号")
+            self.assertEqual(self.enqueue(client, uncertain).status_code, 202)
+            self.assertEqual(self.terminal(client, uncertain)["state"], "uncertain")
+            both = client.get(path, headers=AUTH).json()["items"]
+            self.assertEqual([item["id"] for item in both], [uncertain, success])
+            pending = client.get(f"{path}/{uncertain}", headers=AUTH).json()
+            self.assertIsNone(pending["result"])
+            self.assertEqual(len(pending["garments"]), 3)
+            self.assertEqual(client.get(pending["model"]["url"], headers=AUTH).status_code, 200)
+            edited = client.patch(f"{path}/{success}", headers=AUTH, json={"title": "浅色通勤", "note": "白衣配卡其裤"})
+            self.assertEqual(edited.status_code, 200)
+            results = client.get(path, headers=AUTH, params={"q": "卡其裤", "state": "succeeded"}).json()["items"]
+            self.assertEqual([item["id"] for item in results], [success])
+            state_filter = client.get(path, headers=AUTH, params={"state": "uncertain"}).json()["items"]
+            self.assertEqual([item["id"] for item in state_filter], [uncertain])
+            empty = client.get(path, headers=AUTH, params={"before": "2000-01-01T00:00:00Z"}).json()["items"]
+            self.assertEqual(empty, [])
+
     def test_restart_recovers_history_already_archived(self):
         job_id = str(uuid4())
         mobile_jobs.initialize()

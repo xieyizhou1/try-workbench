@@ -15,6 +15,7 @@ struct FittingScreen: View {
     @State private var confirmSeparate = false
     @State private var importing = false
     @State private var productPhoto: LocalPhoto?
+    @State private var productBatch: ProductBatch?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
 
@@ -37,7 +38,7 @@ struct FittingScreen: View {
                 }
                 if let result = model.result {
                     NavigationLink {
-                        HistoryDetailScreen(api: api, historyID: result.id, initial: result)
+                        HistoryDetailScreen(api: api, historyID: result.id)
                     } label: {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
@@ -119,8 +120,12 @@ struct FittingScreen: View {
                 .interactiveDismissDisabled(importing)
         }
         .sheet(item: $productPhoto) { photo in
-            ProductEditor(api: api, current: nil, initialPhoto: photo) { _ in }
+            ProductEditor(api: api, current: nil, initialPhoto: photo) { _ in
+                model.catalogChanged()
+                model.notice = "已存入商品库。"
+            }
         }
+        .sheet(item: $productBatch) { batch in ProductBatchEditor(api: api, batch: batch) }
         .alert("开始一笔新试穿？", isPresented: $confirmSeparate) {
             Button("取消", role: .cancel) {}
             Button("开始新试穿", role: .destructive) { model.startSeparateTryOn() }
@@ -206,6 +211,11 @@ struct FittingScreen: View {
                             }
                     }
                 }
+                Button("整套存入商品库（\(model.garments.count)）") {
+                    productBatch = ProductBatch(photos: model.garments)
+                }
+                .buttonStyle(StudioButton(kind: .outline))
+                .disabled(importing || model.busy)
             }
             if model.garments.count < model.maxGarments {
                 PhotosPicker(

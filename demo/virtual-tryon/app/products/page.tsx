@@ -109,7 +109,8 @@ export default function ProductsPage() {
               </select>
             </label>
             <label className="grid gap-1 text-sm font-medium">{editor === 'new' ? '商品图片' : '替换图片'}
-              <input type="file" name="image" className={fieldClass} accept=".jpg,.jpeg,.png,.webp" required={editor === 'new'} />
+              <input type="file" name="image" className={fieldClass} accept=".jpg,.jpeg,.png,.webp,.heic,.heif" required={editor === 'new'} />
+              <span className="text-xs font-normal text-neutral-500">支持 iPhone HEIC/HEIF，自动转换为 JPG；每张不超过 12 MB</span>
             </label>
           </div>
           <div className="mt-4 flex gap-2">

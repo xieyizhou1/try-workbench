@@ -15,6 +15,7 @@ from uuid import uuid4
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
+from image_inputs import normalize_image
 
 ROOT = Path(os.environ.get("OPENTRYON_WORKSPACE_DIR", Path(__file__).parent / "data" / "workspace")).resolve()
 ASSETS = ROOT / "images"
@@ -182,17 +183,10 @@ def product_metadata(name, category):
 
 def store_product_image(image):
     data = image.file.read(MAX_PRODUCT_BYTES + 1)
-    if len(data) > MAX_PRODUCT_BYTES:
-        raise HTTPException(413, "商品图片不能超过 12 MB")
-    try:
-        with Image.open(io.BytesIO(data)) as picture:
-            if picture.format not in PRODUCT_FORMATS:
-                raise HTTPException(400, "请选择 JPG、PNG 或 WebP 图片")
-            media_type = media_type_for_image(picture)
-            picture.verify()
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError, ValueError) as error:
-        raise HTTPException(400, "图片无法读取，请重新选择") from error
-    return store_asset(data, media_type), image.filename or "product"
+    normalized = normalize_image(data, image.filename, MAX_PRODUCT_BYTES)
+    if normalized.media_type not in {'image/jpeg', 'image/png', 'image/webp'}:
+        raise HTTPException(400, '请选择 JPG、PNG、WebP 或 HEIC/HEIF 照片')
+    return store_asset(normalized.data, normalized.media_type), normalized.filename
 
 
 @router.post("/products", status_code=201)

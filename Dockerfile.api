@@ -7,7 +7,7 @@ RUN pip install -r requirements-server.txt \
     && useradd --uid 10001 --gid app --no-create-home app \
     && mkdir -p data outputs/virtual_tryon model-presets \
     && chown -R app:app data outputs model-presets
-COPY api_server.py media_mcp_adapter.py wan_image_adapter.py workspace_store.py ./
+COPY api_server.py media_mcp_adapter.py wan_image_adapter.py workspace_store.py image_inputs.py ./
 USER app
 EXPOSE 8100
 CMD ["uvicorn", "api_server:app", "--host", "0.0.0.0", "--port", "8100"]

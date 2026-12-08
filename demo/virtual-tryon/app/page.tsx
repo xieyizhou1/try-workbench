@@ -148,6 +148,8 @@ function Home() {
   const productIds = searchParams.get('products')
   const [modelImage, setModelImage] = useState<File | null>(null)
   const [garmentImages, setGarmentImages] = useState<File[]>([])
+  const [processingModel, setProcessingModel] = useState(false)
+  const [processingGarments, setProcessingGarments] = useState(false)
   const [resultImage, setResultImage] = useState<string | null>(null)
   const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -478,8 +480,9 @@ function Home() {
                 <CardContent className="!pt-4">
                   <ImageUpload
                     label="上传人物照片"
-                    description="上传一张清晰的人物或模特照片"
+                    description="上传一张清晰的人物或模特照片，支持 iPhone HEIC/HEIF，自动转换为 JPG"
                     onImageChange={setModelImage}
+                    onProcessingChange={setProcessingModel}
                     currentImage={modelImage}
                     layout="grid"
                     gridCols={3}
@@ -492,7 +495,7 @@ function Home() {
                           <button
                             type="button"
                             key={preset.filename}
-                            disabled={loadingPreset || isGenerating}
+                            disabled={loadingPreset || isGenerating || processingModel}
                             onClick={() => selectModelPreset(preset)}
                             className="overflow-hidden rounded-lg border border-neutral-200 text-left hover:border-neutral-500"
                           >
@@ -522,8 +525,9 @@ function Home() {
                 <CardContent className="!pt-4">
                   <MultiImageUpload
                     label="上传商品参考图"
-                    description="可上传上衣、裤子、围巾、帽子、眼镜等多张商品图"
+                    description="可上传多张商品图，支持 JPG、PNG、WebP、HEIC/HEIF，每张不超过 20 MB"
                     onImagesChange={setGarmentImages}
+                    onProcessingChange={setProcessingGarments}
                     currentImages={garmentImages}
                     maxFiles={maxGarments}
                     categories={['上衣', '牛仔裤', '围巾', '帽子', '眼镜', '鞋子', '外套']}
@@ -586,7 +590,7 @@ function Home() {
               {/* Generate Button */}
               <Button
                 onClick={handleGenerate}
-                disabled={!modelImage || garmentImages.length === 0 || tooManyGarments || isGenerating || loadingPreset || loadingSources}
+                disabled={!modelImage || garmentImages.length === 0 || tooManyGarments || isGenerating || loadingPreset || loadingSources || processingModel || processingGarments}
                 className="w-full py-3 sm:py-3.5 text-sm sm:text-base font-semibold shadow-md hover:shadow-lg transition-shadow"
                 variant="primary"
               >

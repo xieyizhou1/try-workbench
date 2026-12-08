@@ -64,6 +64,55 @@ class HeicUploadTests(unittest.TestCase):
             response = self.client.post('/api/v1/images/normalize', files={'image': ('fake.heic', data, 'image/heic')})
             self.assertEqual(response.status_code, 400)
 
+    def test_original_and_decoded_size_limits(self):
+        response = self.client.post('/api/v1/images/normalize', files={'image': ('big.heic', b'x' * (20 * 1024 * 1024 + 1), 'image/heic')})
+        self.assertEqual(response.status_code, 413)
+        with patch('image_inputs.MAX_IMAGE_PIXELS', 100):
+            response = self.client.post('/api/v1/images/normalize', files={'image': ('large.heic', self.heic, 'image/heic')})
+        self.assertEqual(response.status_code, 413)
+
+    def test_converted_output_limit(self):
+        from image_inputs import normalize_image
+        from fastapi import HTTPException
+        def oversized_save(image, stream, **kwargs):
+            stream.write(b'x' * (len(self.heic) + 100))
+        with patch.object(Image.Image, 'save', oversized_save):
+            with self.assertRaises(HTTPException) as error:
+                normalize_image(self.heic, 'large.heic', len(self.heic) + 1)
+        self.assertEqual(error.exception.status_code, 413)
+
+    def test_heic_orientation_and_metadata(self):
+        image = Image.new('RGB', (32, 48), 'green')
+        exif = Image.Exif()
+        exif[274] = 6
+        exif[271] = 'Private camera metadata'
+        output = io.BytesIO()
+        image.save(output, format='HEIF', exif=exif.tobytes())
+        response = self.client.post('/api/v1/images/normalize', files={'image': ('rotated.heic', output.getvalue(), 'image/heic')})
+        self.assertEqual(response.status_code, 200)
+        with Image.open(io.BytesIO(response.content)) as converted:
+            self.assertEqual(converted.size, (48, 32))
+            self.assertFalse(converted.getexif())
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+
+    def test_existing_jpeg_png_webp_are_preserved(self):
+        for format_name, media_type in [('JPEG', 'image/jpeg'), ('PNG', 'image/png'), ('WEBP', 'image/webp')]:
+            output = io.BytesIO()
+            Image.new('RGB', (32, 48), 'green').save(output, format=format_name)
+            data = output.getvalue()
+            response = self.client.post('/api/v1/images/normalize', files={'image': ('photo', data, media_type)})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, data)
+            self.assertEqual(response.headers['content-type'], media_type)
+
+    def test_catalog_size_limit_and_invalid_tryon_do_not_call_mcp(self):
+        response = self.client.post('/api/v1/workspace/products', data={'name': 'too big', 'category': 'top'}, files={'image': ('big.heic', b'x' * (12 * 1024 * 1024 + 1), 'image/heic')})
+        self.assertEqual(response.status_code, 413)
+        with patch.object(api_server, 'generate_media_mcp_tryon') as generate:
+            response = self.client.post('/api/v1/virtual-tryon', data={'provider': 'media-mcp'}, files=[('model_image', ('bad.heic', b'bad', 'image/heic')), ('garment_images', ('good.heic', self.heic, 'image/heic'))])
+            self.assertEqual(response.status_code, 400)
+            generate.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

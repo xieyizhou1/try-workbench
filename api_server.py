@@ -17,10 +17,12 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
 from dotenv import load_dotenv
+from urllib.parse import quote
+from image_inputs import MAX_IMAGE_BYTES, normalize_image
 
 # Load environment variables
 load_dotenv()
@@ -195,6 +197,17 @@ def get_model_preset(filename: str):
     return FileResponse(image)
 
 
+@app.post('/api/v1/images/normalize')
+async def normalize_uploaded_image(image: UploadFile = File(...)):
+    data = await image.read(MAX_IMAGE_BYTES + 1)
+    normalized = await run_in_threadpool(normalize_image, data, image.filename)
+    return Response(normalized.data, media_type=normalized.media_type, headers={
+        'Content-Disposition': "inline; filename*=UTF-8''" + quote(normalized.filename, safe=''),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    })
+
+
 @app.post("/api/v1/virtual-tryon")
 async def virtual_tryon(
     model_image: UploadFile = File(..., description="Model/person image"),
@@ -261,7 +274,8 @@ async def virtual_tryon(
             raise HTTPException(status_code=400, detail=f"Media MCP accepts at most {MEDIA_MAX_GARMENTS} garment images.")
 
         # Read model image
-        model_image_bytes = await model_image.read()
+        model_input = await run_in_threadpool(normalize_image, await model_image.read(MAX_IMAGE_BYTES + 1), model_image.filename)
+        model_image_bytes = model_input.data
         model_pil = Image.open(io.BytesIO(model_image_bytes))
     
         # Calculate aspect ratio and resolution from model image
@@ -297,16 +311,17 @@ async def virtual_tryon(
         # First image should be model, followed by garments
         images_list = [model_pil]
         history_garments = []
-        media_files = [(model_image.filename or "person.png", model_image_bytes)] if provider == MEDIA_PROVIDER else []
+        media_files = [(model_input.filename, model_image_bytes)] if provider == MEDIA_PROVIDER else []
         for garment_file in garment_images:
-            garment_bytes = await garment_file.read()
+            garment_input = await run_in_threadpool(normalize_image, await garment_file.read(MAX_IMAGE_BYTES + 1), garment_file.filename)
+            garment_bytes = garment_input.data
             garment_pil = Image.open(io.BytesIO(garment_bytes))
             images_list.append(garment_pil)
             history_garments.append((
-                garment_file.filename or "product.png", garment_bytes, media_type_for_image(garment_pil)
+                garment_input.filename, garment_bytes, garment_input.media_type
             ))
             if provider == MEDIA_PROVIDER:
-                media_files.append((garment_file.filename or "product.png", garment_bytes))
+                media_files.append((garment_input.filename, garment_bytes))
     
         # Prepare prompt
         if not prompt:
@@ -509,7 +524,7 @@ async def virtual_tryon(
             response_data["history_id"] = await run_in_threadpool(
                 record_tryon,
                 provider,
-                (model_image.filename or "person.png", model_image_bytes, media_type_for_image(model_pil)),
+                (model_input.filename, model_image_bytes, model_input.media_type),
                 history_garments,
                 img_buffer.getvalue(),
             )

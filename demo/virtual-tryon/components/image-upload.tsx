@@ -4,10 +4,13 @@ import { useCallback, useState, useEffect, useRef } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { HiPhoto, HiXMark, HiPlus } from 'react-icons/hi2'
 import { cn } from '@/lib/utils'
+import { IMAGE_ACCEPT, MAX_IMAGE_BYTES } from '@/lib/image-upload'
+import { ImagePreparationStatus, useImagePreparation } from './use-image-preparation'
 
 interface ImageUploadProps {
   onImageChange: (file: File | null) => void
   currentImage: File | null
+  onProcessingChange?: (processing: boolean) => void
   previewUrl?: string | null
   label?: string
   description?: string
@@ -21,10 +24,11 @@ interface ImageUploadProps {
 export function ImageUpload({
   onImageChange,
   currentImage,
+  onProcessingChange,
   previewUrl,
   label,
   description,
-  accept = { 'image/*': ['.jpeg', '.jpg', '.png', '.webp'] },
+  accept = IMAGE_ACCEPT,
   maxFiles = 1,
   multiple = false,
   layout = 'grid',
@@ -32,6 +36,7 @@ export function ImageUpload({
 }: ImageUploadProps) {
   const [preview, setPreview] = useState<string | null>(previewUrl || null)
   const currentFileRef = useRef<File | null>(null)
+  const { prepare, processing, error, setError } = useImagePreparation(onProcessingChange)
 
   useEffect(() => {
     // Reset preview if no image
@@ -69,24 +74,27 @@ export function ImageUpload({
   }, [currentImage, previewUrl])
 
   const onDrop = useCallback(
-    (acceptedFiles: File[]) => {
+    async (acceptedFiles: File[]) => {
       if (acceptedFiles.length > 0) {
-        const file = acceptedFiles[0]
-        onImageChange(file)
+        const prepared = await prepare(acceptedFiles.slice(0, 1))
+        if (prepared) onImageChange(prepared[0])
       }
     },
-    [onImageChange]
+    [onImageChange, prepare]
   )
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
+    onDropRejected: () => setError('请选择 JPG、PNG、WebP 或 HEIC/HEIF 照片，每张不超过 20 MB'),
     accept,
     maxFiles,
     multiple,
-    disabled: maxFiles === 1 && preview !== null,
+    maxSize: MAX_IMAGE_BYTES,
+    disabled: processing || (maxFiles === 1 && preview !== null),
   })
 
   const handleRemove = () => {
+    if (processing) return
     onImageChange(null)
     setPreview(null)
   }
@@ -105,7 +113,8 @@ export function ImageUpload({
     }[gridCols] || 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
 
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-2 sm:mb-3">
             {label}
@@ -181,7 +190,8 @@ export function ImageUpload({
   // Horizontal Scroll Layout
   if (layout === 'horizontal') {
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-3">
             {label}
@@ -248,7 +258,8 @@ export function ImageUpload({
   // Masonry Layout
   if (layout === 'masonry') {
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-3">
             {label}
@@ -319,7 +330,8 @@ export function ImageUpload({
   // Compact Layout
   if (layout === 'compact') {
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-3">
             {label}

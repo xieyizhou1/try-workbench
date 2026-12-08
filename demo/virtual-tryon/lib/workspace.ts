@@ -1,3 +1,5 @@
+import { prepareImage } from './image-upload'
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? ''
 const WORKSPACE = '/api/v1/workspace'
 
@@ -48,11 +50,11 @@ export async function assetFile(asset: Asset, signal: AbortSignal) {
   return new File([blob], asset.filename, { type: blob.type })
 }
 
-export function saveProduct(name: string, category: string, image?: File, existing?: Product) {
+export async function saveProduct(name: string, category: string, image?: File, existing?: Product) {
   const body = new FormData()
   body.set('name', name)
   body.set('category', category)
-  if (image) body.set('image', image)
+  if (image) body.set('image', await prepareImage(image, 12 * 1024 * 1024))
   if (existing) body.set('archived', String(existing.archived))
   return workspaceRequest<Product>(existing ? `/products/${existing.id}` : '/products', {
     method: existing ? 'PATCH' : 'POST',

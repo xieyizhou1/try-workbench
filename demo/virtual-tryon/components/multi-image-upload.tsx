@@ -4,6 +4,8 @@ import { useCallback, useState, useEffect } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { HiPhoto, HiXMark, HiPlus } from 'react-icons/hi2'
 import { cn } from '@/lib/utils'
+import { IMAGE_ACCEPT, MAX_IMAGE_BYTES } from '@/lib/image-upload'
+import { ImagePreparationStatus, useImagePreparation } from './use-image-preparation'
 
 interface GarmentImage {
   file: File
@@ -15,6 +17,7 @@ interface GarmentImage {
 interface MultiImageUploadProps {
   onImagesChange: (files: File[]) => void
   currentImages: File[]
+  onProcessingChange?: (processing: boolean) => void
   label?: string
   description?: string
   accept?: Record<string, string[]>
@@ -27,15 +30,17 @@ interface MultiImageUploadProps {
 export function MultiImageUpload({
   onImagesChange,
   currentImages,
+  onProcessingChange,
   label,
   description,
-  accept = { 'image/*': ['.jpeg', '.jpg', '.png', '.webp'] },
+  accept = IMAGE_ACCEPT,
   maxFiles = 10,
   categories = ['上衣', '牛仔裤', '围巾', '帽子', '眼镜'],
   layout = 'grid',
   gridCols = 4,
 }: MultiImageUploadProps) {
   const [garmentImages, setGarmentImages] = useState<GarmentImage[]>([])
+  const { prepare, processing, error, setError } = useImagePreparation(onProcessingChange)
 
   useEffect(() => {
     const images = currentImages.map((file, index) => ({
@@ -48,20 +53,25 @@ export function MultiImageUpload({
   }, [currentImages])
 
   const onDrop = useCallback(
-    (acceptedFiles: File[]) => {
-      onImagesChange([...currentImages, ...acceptedFiles].slice(0, maxFiles))
+    async (acceptedFiles: File[]) => {
+      const prepared = await prepare(acceptedFiles.slice(0, Math.max(0, maxFiles - currentImages.length)))
+      if (prepared) onImagesChange([...currentImages, ...prepared].slice(0, maxFiles))
     },
-    [currentImages, maxFiles, onImagesChange]
+    [currentImages, maxFiles, onImagesChange, prepare]
   )
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
+    onDropRejected: () => setError('请选择 JPG、PNG、WebP 或 HEIC/HEIF 照片，每张不超过 20 MB，并注意图片数量限制'),
+    maxSize: MAX_IMAGE_BYTES,
+    disabled: processing,
     accept,
     multiple: true,
     maxFiles,
   })
 
   const handleRemove = (id: string) => {
+    if (processing) return
     onImagesChange(garmentImages.filter(image => image.id !== id).map(image => image.file))
   }
 
@@ -78,7 +88,8 @@ export function MultiImageUpload({
     }[gridCols] || 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
 
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-2 sm:mb-3">
             {label}
@@ -183,7 +194,8 @@ export function MultiImageUpload({
   // Horizontal Scroll Layout
   if (layout === 'horizontal') {
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-3">
             {label}
@@ -250,7 +262,8 @@ export function MultiImageUpload({
   // Masonry Layout
   if (layout === 'masonry') {
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-3">
             {label}
@@ -321,7 +334,8 @@ export function MultiImageUpload({
   // Compact Layout
   if (layout === 'compact') {
     return (
-      <div className="w-full">
+      <div className="w-full" aria-busy={processing}>
+        <ImagePreparationStatus processing={processing} error={error} />
         {label && (
           <label className="block text-sm font-medium text-neutral-700 mb-3">
             {label}

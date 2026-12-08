@@ -145,6 +145,12 @@ struct JobStatusRow: View {
                 if let message = job.message {
                     Text(message).font(.footnote).foregroundStyle(Studio.muted)
                 }
+                if job.state == .failed || job.state == .uncertain {
+                    Text("工作台编号 \(job.id)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(Studio.muted)
+                        .textSelection(.enabled)
+                }
             }
             Spacer(minLength: 0)
         }

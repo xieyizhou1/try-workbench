@@ -124,6 +124,36 @@ class MobileAPITest(unittest.TestCase):
             self.assertEqual(client.get(f"/api/v1/mobile/jobs/{job_id}", headers=AUTH).status_code, 404)
             self.fake.assert_not_called()
 
+    def test_web_and_mobile_share_job_ids(self):
+        job_id = str(uuid4())
+        form = {"client_id": job_id, "ai_consent": "true"}
+        url = "/api/v1/workspace/tryon/jobs"
+        with TestClient(api_server.app, base_url="https://studio.test") as client:
+            self.assertEqual(client.get(url).status_code, 401)
+            client.post("/api/v1/workspace-login", data={"token": TOKEN})
+            self.assertEqual(client.post(url, data=form, files=multipart()).status_code, 401)
+            legacy = client.post("/api/v1/virtual-tryon", data={"provider": "media-mcp"}, files=multipart(),
+                                 headers={"Sec-Fetch-Site": "same-origin"})
+            self.assertEqual(legacy.status_code, 409)
+            self.fake.assert_not_called()
+            response = client.post(url, data=form, files=multipart(), headers={"Sec-Fetch-Site": "same-origin"})
+            self.assertEqual(response.status_code, 202)
+            self.assertEqual(self.enqueue(client, job_id).status_code, 202)
+            self.assertEqual(self.terminal(client, job_id)["state"], "succeeded")
+            self.assertEqual(client.get(url).json()["items"][0]["history_id"], job_id)
+            self.fake.assert_called_once()
+
+    def test_upload_preset_is_normalized_and_does_not_replace_existing(self):
+        with patch.object(api_server, "PRESET_DIR", self.folder / "presets"), TestClient(api_server.app) as client:
+            url = "/api/v1/model-presets"
+            image = {"image": ("portrait.heic", photo("white", "HEIF"), "image/heic")}
+            self.assertEqual(client.post(url, data={"name": "测试模特"}, files=image).status_code, 401)
+            self.assertEqual(client.post(url, headers=AUTH, data={"name": "../name"}, files=image).status_code, 400)
+            self.assertEqual(client.post(url, headers=AUTH, data={"name": "测试模特"}, files=image).status_code, 201)
+            self.assertEqual(client.post(url, headers=AUTH, data={"name": "测试模特"}, files=image).status_code, 409)
+            self.assertEqual(client.get(url, headers=AUTH).json(), [{"filename": "测试模特.jpg", "label": "测试模特"}])
+            self.assertTrue(client.get(url + "/测试模特.jpg", headers=AUTH).content.startswith(bytes.fromhex("FFD8")))
+
     def test_upstream_uncertainty_remains_queryable_without_resubmission(self):
         job_id = str(uuid4())
         self.fake.side_effect = api_server.MediaMcpOutcomeUncertain("请先核对供应商任务")

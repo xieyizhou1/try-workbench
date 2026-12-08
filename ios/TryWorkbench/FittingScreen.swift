@@ -143,7 +143,7 @@ struct FittingScreen: View {
         return VStack(alignment: .leading, spacing: 10) {
             SectionHeading(title: "模特照片")
             layout {
-                PhotoThumbnail(file: model.modelPhoto, ratio: 0.95, placeholder: "person.crop.rectangle")
+                PhotoThumbnail(file: model.modelPhoto, ratio: 0.95, contentMode: .fit, placeholder: "person.crop.rectangle")
                     .frame(maxWidth: dynamicType.isAccessibilitySize ? 225 : 180)
                 VStack(spacing: 8) {
                     PhotosPicker(selection: $personSelection, matching: .images, preferredItemEncoding: .current) {
@@ -243,6 +243,10 @@ private struct PresetsSheet: View {
     @State private var presets: [ModelPreset] = []
     @State private var loading = true
     @State private var failure: String?
+    @State private var saveMessage: String?
+    @State private var presetName = ""
+    @State private var askingName = false
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
@@ -272,7 +276,7 @@ private struct PresetsSheet: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .disabled(model.busy || importing)
+                            .disabled(model.busy || importing || saving)
                         }
                     }
                     .padding(16)
@@ -280,8 +284,8 @@ private struct PresetsSheet: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if let importError {
-                        Text(importError)
+                    if let message = importError ?? saveMessage {
+                        Text(message)
                             .font(.footnote)
                             .foregroundStyle(Studio.accent)
                     }
@@ -294,7 +298,23 @@ private struct PresetsSheet: View {
                         }
                     }
                     .buttonStyle(StudioButton(kind: .secondary))
-                    .disabled(importing || model.busy)
+                    .disabled(importing || model.busy || saving)
+                    if let photo = model.modelPhoto {
+                        Button(saving ? "正在保存…" : "将当前照片存为预设模特") {
+                            presetName = ""
+                            saveMessage = nil
+                            askingName = true
+                        }
+                        .buttonStyle(StudioButton(kind: .outline))
+                        .disabled(importing || model.busy || saving || loading)
+                        .alert("保存预设模特", isPresented: $askingName) {
+                            TextField("模特名称", text: $presetName)
+                            Button("保存") { Task { await save(photo) } }
+                            Button("取消", role: .cancel) {}
+                        } message: {
+                            Text("这张照片会保存到工作台，供下次试穿选用。")
+                        }
+                    }
                 }
                 .padding(16)
                 .background(Studio.background)
@@ -305,10 +325,23 @@ private struct PresetsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
-                        .disabled(importing)
+                        .disabled(importing || saving)
                 }
             }
             .task { await load() }
+            .interactiveDismissDisabled(saving)
+        }
+    }
+
+    private func save(_ photo: LocalPhoto) async {
+        saving = true
+        defer { saving = false }
+        do {
+            let preset = try await api.savePreset(name: presetName, photo: photo)
+            if !presets.contains(where: { $0.id == preset.id }) { presets.append(preset) }
+            saveMessage = "已保存到预设模特。"
+        } catch {
+            saveMessage = error.localizedDescription
         }
     }
 

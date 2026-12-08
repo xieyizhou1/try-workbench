@@ -187,6 +187,10 @@ struct WorkspaceAPI: Sendable {
         try await json("/api/v1/model-presets")
     }
 
+    func savePreset(name: String, photo: LocalPhoto) async throws -> ModelPreset {
+        try await multipart("/api/v1/model-presets", method: "POST", fields: ["name": name], photos: [("image", photo)])
+    }
+
     func products(includeArchived: Bool = false) async throws -> [Product] {
         try await json("/api/v1/workspace/products?include_archived=\(includeArchived)")
     }

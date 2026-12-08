@@ -8,7 +8,8 @@ import { MultiImageUpload } from '@/components/multi-image-upload'
 import { HiSparkles, HiUser, HiXMark, HiMagnifyingGlass, HiPhoto } from 'react-icons/hi2'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { API_URL, assetFile, saveProduct, workspaceRequest, type HistoryDetail, type Product } from '@/lib/workspace'
+import { API_URL, assetFile, assetUrl, saveProduct, workspaceRequest, type HistoryDetail, type Product } from '@/lib/workspace'
+import { jobLabels, useTryOnJob } from '@/lib/tryon-jobs'
 import pricingConfig from '../pricing_config.json'
 
 const WAN_MODEL = 'wan2.7-image'
@@ -151,11 +152,14 @@ function Home() {
   const [processingModel, setProcessingModel] = useState(false)
   const [processingGarments, setProcessingGarments] = useState(false)
   const [resultImage, setResultImage] = useState<string | null>(null)
+  const [resultDetail, setResultDetail] = useState<HistoryDetail | null>(null)
   const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [provider, setProvider] = useState<Provider>(MEDIA_MCP_DEFAULT ? MEDIA_MCP_MODEL : WAN_MODEL)
   const [modelPresets, setModelPresets] = useState<ModelPreset[]>([])
   const [loadingPreset, setLoadingPreset] = useState(false)
+  const [savingPreset, setSavingPreset] = useState(false)
+  const [presetMessage, setPresetMessage] = useState('')
   const [imageDimensions, setImageDimensions] = useState<ImageDimensions | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [loadingSources, setLoadingSources] = useState(false)
@@ -164,6 +168,26 @@ function Home() {
   const [libraryMessage, setLibraryMessage] = useState('')
   const [historyWarning, setHistoryWarning] = useState('')
   const [savedTaskId, setSavedTaskId] = useState<string | null>(null)
+  const media = provider === MEDIA_MCP_MODEL
+  const queue = useTryOnJob(media)
+  const queuedJob = media ? queue.job : null
+  const activeJob = queuedJob?.state === 'queued' || queuedJob?.state === 'running'
+  const resultId = queuedJob?.history_id
+  const displayGenerating = isGenerating || (media && (queue.sending || activeJob))
+
+  useEffect(() => {
+    if (!resultId) return
+    const controller = new AbortController()
+    workspaceRequest<HistoryDetail>(`/history/${encodeURIComponent(resultId)}`, { signal: controller.signal })
+      .then(detail => {
+        if (controller.signal.aborted) return
+        setSavedTaskId(detail.id)
+        setResultImage(assetUrl(detail.result))
+        setResultDetail(detail)
+      })
+      .catch(error => { if (!controller.signal.aborted) setHistoryWarning(error.message) })
+    return () => controller.abort()
+  }, [resultId])
   
   useEffect(() => {
     if (!historyId && !productIds) {
@@ -175,6 +199,7 @@ function Home() {
     setLoadingSources(true)
     setError(null)
     setResultImage(null)
+    setResultDetail(null)
     setHistoryWarning('')
     setSavedTaskId(null)
 
@@ -290,6 +315,28 @@ function Home() {
     }
   }
 
+  async function saveModelPreset() {
+    if (!modelImage || savingPreset) return
+    const name = window.prompt('保存为预设模特。请输入模特名称。')?.trim()
+    if (!name) return
+    setSavingPreset(true)
+    setPresetMessage('')
+    try {
+      const body = new FormData()
+      body.set('name', name)
+      body.set('image', modelImage)
+      const response = await fetch(`${API_URL}/api/v1/model-presets`, { method: 'POST', body })
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data?.filename) throw new Error(data?.detail || '预设模特保存失败。')
+      setModelPresets(current => [...current.filter(preset => preset.filename !== data.filename), data])
+      setPresetMessage('已保存到预设模特。')
+    } catch (error) {
+      setPresetMessage(error instanceof Error ? error.message : '预设模特保存失败。')
+    } finally {
+      setSavingPreset(false)
+    }
+  }
+
   async function saveGarment(garment: File) {
     setSavingGarments(current => [...current, garment])
     setLibraryMessage('')
@@ -316,11 +363,12 @@ function Home() {
       return
     }
 
-    setIsGenerating(true)
+    if (media && !window.confirm('确认将模特照和商品图发送给万相，提交一次全身试穿任务？')) return
     setHistoryWarning('')
     setSavedTaskId(null)
     setError(null)
     setResultImage(null)
+    setResultDetail(null)
 
     try {
       const formData = new FormData()
@@ -330,6 +378,11 @@ function Home() {
         formData.append('garment_images', garment)
       })
       
+      if (media) {
+        await queue.submit(formData)
+        return
+      }
+      setIsGenerating(true)
       formData.append('provider', provider)
       formData.append('prompt', 'Create a realistic virtual try-on image showing the person wearing the provided garments. CRITICAL REQUIREMENTS - Preserve all details exactly: 1. GARMENT EXTRACTION: The garment images may contain people wearing the garments. IGNORE and EXTRACT ONLY the garment itself - do not use any person, model, or human figure from the garment images. Focus solely on the garment: its shape, design, patterns, colors, textures, and all visual details. Remove or ignore any human elements from garment images. 2. GARMENT PRESERVATION: Keep ALL garment details completely intact - patterns, colors, textures, designs, prints, logos, text, embroidery, sequins, and any decorative elements must remain identical to the original garment images. Do not alter, fade, or modify any garment features. 3. PERSON PRESERVATION: Keep the person\'s face, body shape, skin tone, hair, and physical characteristics exactly as shown in the FIRST image (model image). Only apply the extracted garments from the subsequent images to this person. Do not use any person from garment images. 4. PARTIAL GARMENT HANDLING: If the person in the model image is wearing a full-body outfit (dress, jumpsuit, etc.) but the provided garment is only upper-body (top, shirt, blouse) or lower-body (pants, jeans, skirt), place the provided garment correctly over the corresponding body part. For the remaining uncovered body parts, generate an appropriate complementary garment that matches: (a) the person\'s physical characteristics and body type, (b) the person\'s style and personality traits visible in the model image, (c) the style, color scheme, and design aesthetic of the provided garment. The complementary garment should create a cohesive, harmonious outfit that looks natural and well-coordinated. 5. FITTING: The extracted garments should fit naturally on the person\'s body from the first image, following their body contours and proportions realistically, while maintaining all original garment details from the garment images. 6. COMPOSITION: The first image is the model/person to dress. The following images contain garments (top, bottom, accessories, etc.) - extract ONLY the garments from these images, ignoring any people shown. Combine the extracted garments to create a cohesive outfit where each garment maintains its original appearance and fits the person naturally. 7. REALISM: The final image should look like a professional photograph of the person from the first image wearing the exact extracted garments (and complementary garments if needed), with realistic lighting, shadows, and fabric draping.')
 
@@ -367,6 +420,9 @@ function Home() {
       setIsGenerating(false)
     }
   }
+
+  const comparisonModel = resultDetail ? (resultDetail.model ? assetUrl(resultDetail.model) : null) : modelPreviewUrl
+  const comparisonGarments = resultDetail ? resultDetail.garments.map(assetUrl) : garmentPreviewUrls
 
   return (
     <div className="min-h-screen bg-neutral-50 flex" style={{ backgroundColor: '#f3f8f3' }}>
@@ -487,6 +543,13 @@ function Home() {
                     layout="grid"
                     gridCols={3}
                   />
+                  {modelImage && (
+                    <Button variant="outline" className="mt-3 px-3 py-1.5 text-xs"
+                      disabled={savingPreset || processingModel} onClick={() => void saveModelPreset()}>
+                      {savingPreset ? '正在保存…' : '保存为预设模特'}
+                    </Button>
+                  )}
+                  {presetMessage && <p role="status" className="mt-2 text-sm text-neutral-700">{presetMessage}</p>}
                   {modelPresets.length > 0 && (
                     <fieldset className="mt-4">
                       <legend className="mb-2 text-sm font-medium text-neutral-700">预设模特</legend>
@@ -495,7 +558,7 @@ function Home() {
                           <button
                             type="button"
                             key={preset.filename}
-                            disabled={loadingPreset || isGenerating || processingModel}
+                            disabled={loadingPreset || displayGenerating || processingModel}
                             onClick={() => selectModelPreset(preset)}
                             className="overflow-hidden rounded-lg border border-neutral-200 text-left hover:border-neutral-500"
                           >
@@ -582,6 +645,23 @@ function Home() {
               {provider === MEDIA_MCP_MODEL && (
                 <p className="text-xs text-neutral-600">生成时会将人物和商品参考图发送至媒体 MCP 服务，并提交一张图片的生成请求。</p>
               )}
+              {media && (queuedJob || queue.message) && (
+                <div role="status" className="space-y-2 rounded-lg bg-neutral-50 p-3 text-sm text-neutral-700">
+                  {queuedJob && <p className="font-medium">{jobLabels[queuedJob.state]}</p>}
+                  {queue.id && <p className="break-all text-xs">工作台任务编号 {queue.id}</p>}
+                  {(queue.message || queuedJob?.message) && <p className="break-words">{queue.message || queuedJob?.message}</p>}
+                  {queuedJob?.state === 'uncertain' && (
+                    <Button variant="outline" onClick={() => {
+                      if (window.confirm('请先核对供应商任务和账单。开始新任务后，下一次生成可能另外扣费。确认开始新任务？')) {
+                        queue.startNew()
+                      }
+                    }}>已核对，开始新任务</Button>
+                  )}
+                </div>
+              )}
+              {media && !queue.ready && queue.message && (
+                <a className="text-sm underline" href="/api/v1/workspace-login">打开工作台登录页</a>
+              )}
               {savedTaskId && (
                 <Link href={`/history/${savedTaskId}`} className="block text-sm font-medium text-emerald-700 hover:underline">
                   查看本次生成记录
@@ -590,11 +670,11 @@ function Home() {
               {/* Generate Button */}
               <Button
                 onClick={handleGenerate}
-                disabled={!modelImage || garmentImages.length === 0 || tooManyGarments || isGenerating || loadingPreset || loadingSources || processingModel || processingGarments}
+                disabled={!modelImage || garmentImages.length === 0 || tooManyGarments || displayGenerating || loadingPreset || loadingSources || processingModel || processingGarments || (media && (!queue.ready || queue.checking || queuedJob?.state === 'uncertain'))}
                 className="w-full py-3 sm:py-3.5 text-sm sm:text-base font-semibold shadow-md hover:shadow-lg transition-shadow"
                 variant="primary"
               >
-                {isGenerating ? (
+                {displayGenerating ? (
                   <span className="flex items-center justify-center gap-2">
                     <svg
                       className="animate-spin h-5 w-5 text-white"
@@ -616,12 +696,12 @@ function Home() {
                         d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                       ></path>
                     </svg>
-                    <span>正在生成…</span>
+                    <span>{queuedJob ? jobLabels[queuedJob.state] : '正在提交…'}</span>
                   </span>
                 ) : (
                   <span className="flex items-center justify-center gap-2">
                     <HiSparkles className="w-4 h-4 sm:w-5 sm:h-5" />
-                    <span>{provider === WAN_MODEL || provider === MEDIA_MCP_MODEL ? '生成试穿效果' : `生成试穿效果（约 ${estimatedCredits} 积分）`}</span>
+                    <span>{media ? (queue.id && !queuedJob ? '用同一任务编号重试' : '生成全身试穿图') : provider === WAN_MODEL ? '生成试穿效果' : `生成试穿效果（约 ${estimatedCredits} 积分）`}</span>
                   </span>
                 )}
               </Button>
@@ -706,10 +786,10 @@ function Home() {
                 {/* 人物照片 */}
                 <div className="space-y-2.5 sm:space-y-3">
                   <h3 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">人物照片</h3>
-                  {modelPreviewUrl ? (
+                  {comparisonModel ? (
                     <div className="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-neutral-200 bg-neutral-50 shadow-sm">
                       <img
-                        src={modelPreviewUrl}
+                        src={comparisonModel}
                         alt="人物照片"
                         className="w-full h-full object-contain"
                       />
@@ -724,11 +804,11 @@ function Home() {
                 {/* Garment Images */}
                 <div className="space-y-2.5 sm:space-y-3">
                   <h3 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
-                    商品参考图（{garmentPreviewUrls.length}）
+                    商品参考图（{comparisonGarments.length}）
                   </h3>
-                  {garmentPreviewUrls.length > 0 ? (
+                  {comparisonGarments.length > 0 ? (
                     <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                      {garmentPreviewUrls.map((url, index) => (
+                      {comparisonGarments.map((url, index) => (
                         <div
                           key={index}
                           className="relative aspect-square rounded-xl overflow-hidden border-2 border-neutral-200 bg-neutral-50 shadow-sm"

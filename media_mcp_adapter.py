@@ -128,7 +128,7 @@ def _check_status(response, action):
 
 
 def _get_image_url(result):
-    status = result.get("status", "")
+    status = str(result.get("status") or "").upper()
     task_id = result.get("id") or result.get("task_id")
     reference = f"（任务 {task_id}）" if task_id else ""
     if status in {'SUBMISSION_UNCERTAIN', 'SUBMITTING', 'RESERVED', 'UNKNOWN'}:
@@ -267,9 +267,15 @@ def generate_media_mcp_tryon(files, prompt):
                 "confirmed": True,
             }, read_timeout=360)
         except (requests.RequestException, MediaMcpError, KeyError, ValueError) as exc:
-            raise MediaMcpOutcomeUncertain(f"Media MCP submission outcome is uncertain. Check the provider before retrying. Request: {submission_key}.") from exc
+            raise MediaMcpOutcomeUncertain(
+                f"未收到媒体服务的生成确认，可能已经扣费。请先核对供应商记录，勿重复提交。请求编号：{submission_key}"
+            ) from exc
 
     try:
         return [_open_result(result, endpoint)]
     except (requests.RequestException, ValueError, OSError) as exc:
-        raise MediaMcpOutcomeUncertain("媒体服务已接受任务，但暂时无法下载成片。请核对任务记录。") from exc
+        task_id = result.get("id") or result.get("task_id")
+        reference = f"（任务 {task_id}）" if task_id else ""
+        raise MediaMcpOutcomeUncertain(
+            f"媒体服务已接受任务，但暂时无法下载成片。请先核对任务记录，勿重复提交。{reference}"
+        ) from exc

@@ -223,7 +223,8 @@ final class AppModel: ObservableObject {
     func submit() async {
         guard let api, let modelPhoto, !generationBlocked else { return }
         let session = sessionID
-        let id = pendingID ?? UUID()
+        let retryID = pendingID
+        let id = retryID ?? UUID()
         let photos = garments
         pendingID = id
         requestID = id
@@ -246,7 +247,7 @@ final class AppModel: ObservableObject {
                 return
             }
             if case WorkspaceError.server(let code, _) = error, [400, 401, 413, 415, 422, 429].contains(code) {
-                clearPending(api)
+                if retryID == nil { clearPending(api) }
                 show(error)
                 return
             }

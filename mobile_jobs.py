@@ -15,12 +15,10 @@ from starlette.responses import JSONResponse
 import workspace_store as store
 from image_inputs import MAX_IMAGE_BYTES, normalize_image
 from media_mcp_adapter import MEDIA_MAX_GARMENTS, MEDIA_MODEL, MediaMcpOutcomeUncertain
-from workspace_access import MOBILE_PREFIX
-
 MAX_PENDING = 12
 INTERRUPTED = "任务执行时服务中断，可能已提交。请核对任务记录，避免重复生成。"
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix=MOBILE_PREFIX)
+router = APIRouter()
 
 
 def initialize():
@@ -197,7 +195,7 @@ def list_jobs(limit: int = Query(30, ge=1, le=100)):
             SELECT * FROM mobile_tryon_jobs
             ORDER BY (state IN ('queued', 'running')) DESC, created_at DESC, id DESC LIMIT ?
         """, (limit,)).fetchall()
-    return {"items": [job_view(row) for row in rows]}
+    return JSONResponse({"items": [job_view(row) for row in rows]}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/jobs/{job_id}")

@@ -12,11 +12,13 @@ import io
 import base64
 import logging
 import sqlite3
+import unicodedata
 from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import List, Optional, Tuple
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
@@ -33,8 +35,8 @@ from workspace_store import ASSETS, initialize_workspace, record_tryon, router a
 from media_mcp_adapter import (
     MEDIA_PROVIDER, MEDIA_MAX_GARMENTS, MediaMcpError, MediaMcpOutcomeUncertain, generate_media_mcp_tryon,
 )
-from mobile_jobs import job_worker, router as mobile_router
-from workspace_access import WorkspaceAccess, router as access_router, workspace_token
+from mobile_jobs import initialize as initialize_jobs, job_worker, router as tryon_job_router
+from workspace_access import COOKIE, MOBILE_PREFIX, WorkspaceAccess, router as access_router, workspace_token
 from wan_image_adapter import (
     WAN_MAX_GARMENTS, WAN_MODEL, WanConfigurationError, WanUpstreamError, generate_wan_tryon,
 )
@@ -44,6 +46,7 @@ OUTPUT_DIR = Path("outputs/virtual_tryon")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 PRESET_DIR = Path(__file__).resolve().parent / "model-presets"
 PRESET_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+PRESET_MEDIA_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 PROVIDERS = (MEDIA_PROVIDER, WAN_MODEL, "nano-banana", "nano-banana-pro", "flux-2-pro", "flux-2-flex")
 provider_allowlist = os.getenv("OPENTRYON_ALLOWED_PROVIDERS")
 if provider_allowlist is not None:
@@ -151,10 +154,11 @@ def map_resolution_to_pro_format(image: Image.Image) -> str:
 @asynccontextmanager
 async def lifespan(application):
     application.state.mobile_provider_enabled = MEDIA_PROVIDER in PROVIDERS
-    if len(workspace_token()) >= 32:
+    if application.state.mobile_provider_enabled or len(workspace_token()) >= 32:
         async with job_worker(generate_mobile_tryon):
             yield
     else:
+        await run_in_threadpool(initialize_jobs)
         yield
 
 
@@ -176,7 +180,8 @@ app.add_middleware(
 initialize_workspace(OUTPUT_DIR)
 app.add_middleware(WorkspaceAccess)
 app.include_router(workspace_router)
-app.include_router(mobile_router)
+app.include_router(tryon_job_router, prefix=MOBILE_PREFIX)
+app.include_router(tryon_job_router, prefix="/api/v1/workspace/tryon")
 app.include_router(access_router)
 
 
@@ -208,12 +213,36 @@ def list_model_presets():
     ]
 
 
+@app.post("/api/v1/model-presets", status_code=201)
+def create_model_preset(name: str = Form(...), image: UploadFile = File(...)):
+    name = unicodedata.normalize("NFC", name.strip())
+    if not 1 <= len(name) <= 50 or name.startswith(".") or any(
+        char in "/\\" or unicodedata.category(char).startswith("C") for char in name
+    ):
+        raise HTTPException(400, "请输入 1–50 个字符的模特名称，名称不能以点开头或包含斜杠。")
+    normalized = normalize_image(image.file.read(MAX_IMAGE_BYTES + 1), image.filename)
+    suffix = PRESET_MEDIA_TYPES.get(normalized.media_type)
+    if not suffix:
+        raise HTTPException(400, "请选择 JPG、PNG、WebP 或 HEIC/HEIF 照片。")
+    PRESET_DIR.mkdir(parents=True, exist_ok=True)
+    target = PRESET_DIR / (name + suffix)
+    # Publish only a complete upload and leave an existing preset intact.
+    with NamedTemporaryFile(dir=PRESET_DIR, prefix=".upload-") as temporary:
+        temporary.write(normalized.data)
+        temporary.flush()
+        try:
+            os.link(temporary.name, target)
+        except FileExistsError:
+            raise HTTPException(409, "已有同名模特，请换一个名称。") from None
+    return {"filename": target.name, "label": name}
+
+
 @app.get("/api/v1/model-presets/{filename}")
 def get_model_preset(filename: str):
     image = PRESET_DIR / filename
     if Path(filename).name != filename or image.suffix.lower() not in PRESET_EXTENSIONS or not image.is_file():
         raise HTTPException(status_code=404, detail="Model preset not found.")
-    return FileResponse(image)
+    return FileResponse(image, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @app.post('/api/v1/images/normalize')
@@ -229,6 +258,7 @@ async def normalize_uploaded_image(image: UploadFile = File(...)):
 
 @app.post("/api/v1/virtual-tryon")
 async def virtual_tryon(
+    request: Request,
     model_image: UploadFile = File(..., description="Model/person image"),
     garment_images: List[UploadFile] = File(..., description="Garment images"),
     provider: str = Form(default="nano-banana", description="Provider: 'nano-banana', 'nano-banana-pro', 'flux-2-pro', or 'flux-2-flex'"),
@@ -242,6 +272,8 @@ async def virtual_tryon(
     steps: Optional[int] = Form(default=None, description="Number of generation steps (for FLUX 2 Flex, default: 28)"),
     safety_tolerance: Optional[int] = Form(default=2, description="Safety tolerance 0-5 (for FLUX 2 models, default: 2)")
 ):
+    if provider == MEDIA_PROVIDER and request.cookies.get(COOKIE) and not request.headers.get("authorization"):
+        raise HTTPException(409, "请刷新工作台网页后生成。新版会保存任务编号，避免网络中断时重复提交。")
     return JSONResponse(await run_tryon(
         model_image, garment_images, provider=provider, prompt=prompt, resolution=resolution,
         aspect_ratio=aspect_ratio, width=width, height=height, seed=seed, guidance=guidance,

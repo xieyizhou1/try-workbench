@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { assetUrl, dateLabel, providerLabel, workspaceRequest, type HistoryItem } from '@/lib/workspace'
+import { jobLabels, listTryOnJobs, type TryOnJob } from '@/lib/tryon-jobs'
 
 type HistoryPage = { items: HistoryItem[]; has_more: boolean }
 
@@ -13,6 +14,7 @@ export default function HistoryPage() {
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [jobs, setJobs] = useState<TryOnJob[]>([])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -24,6 +26,38 @@ export default function HistoryPage() {
       .catch(error => { if (!controller.signal.aborted) setError(error.message) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    let timer: ReturnType<typeof setTimeout>
+    let latestResult: string | null | undefined
+    async function pollJobs() {
+      try {
+        const { items: recent } = await listTryOnJobs(signal)
+        if (signal.aborted) return
+        setJobs(recent)
+        const result = recent.find(job => job.history_id)?.history_id ?? null
+        if (latestResult !== undefined && result !== latestResult && result) {
+          const page = await workspaceRequest<HistoryPage>('/history', { signal })
+          if (signal.aborted) return
+          setItems(current => {
+            const ids = new Set(page.items.map(item => item.id))
+            return [...page.items, ...current.filter(item => !ids.has(item.id))]
+          })
+        }
+        latestResult = result
+        timer = setTimeout(pollJobs, recent.some(job => job.state === 'queued' || job.state === 'running') ? 3500 : 12000)
+      } catch {
+        if (!signal.aborted) timer = setTimeout(pollJobs, 12000)
+      }
+    }
+    void pollJobs()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
   }, [])
 
   async function loadMore() {
@@ -44,6 +78,17 @@ export default function HistoryPage() {
     <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:py-10">
       <h1 className="mb-5 text-2xl font-bold tracking-tight text-neutral-900">生成历史</h1>
       {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {jobs.some(job => job.state !== 'succeeded') && (
+        <ul aria-label="任务状态" className="mb-5 space-y-2">
+          {jobs.filter(job => job.state !== 'succeeded').map(job => (
+            <li key={job.id} className="space-y-1 rounded-lg border border-neutral-200 bg-white p-3 text-sm">
+              <p className="font-medium">{jobLabels[job.state]}</p>
+              <p className="break-all text-xs text-neutral-600">工作台任务编号 {job.id}</p>
+              {job.message && <p className="break-words text-neutral-700">{job.message}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
       {items.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {items.map(item => (

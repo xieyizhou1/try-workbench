@@ -43,7 +43,7 @@ private enum AccessCode {
         return String(data: data, encoding: .utf8)
     }
 
-    static func save(_ code: String) throws {
+    static func save(_ code: String) -> Bool {
         let query = base
         let attributes = [kSecValueData as String: Data(code.utf8)]
         var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
@@ -52,9 +52,7 @@ private enum AccessCode {
             entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             status = SecItemAdd(entry as CFDictionary, nil)
         }
-        guard status == errSecSuccess else {
-            throw WorkspaceError.server(0, "无法把访问码保存到钥匙串。")
-        }
+        return status == errSecSuccess
     }
 
     static func clear() { SecItemDelete(base as CFDictionary) }
@@ -105,7 +103,7 @@ final class AppModel: ObservableObject {
             let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
             let candidate = try WorkspaceAPI(address: address, token: trimmed)
             let session = try await candidate.authorization()
-            try AccessCode.save(trimmed)
+            let saved = AccessCode.save(trimmed)
             if let api, api.origin != candidate.origin {
                 modelPhoto = nil
                 garments = []
@@ -124,6 +122,9 @@ final class AppModel: ObservableObject {
             pendingID = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:))
             uncertainUpload = pendingID != nil
             await refreshJobs()
+            if !saved, notice == nil {
+                notice = "已连接工作台。访问码未能保存，下次打开 App 时需重新输入。"
+            }
         } catch {
             if !(error is CancellationError) { notice = error.localizedDescription }
         }

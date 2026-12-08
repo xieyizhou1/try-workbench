@@ -29,6 +29,7 @@ struct HistoryScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                searchField
                 filters
                 if let failure {
                     StudioMessage(title: "历史无法打开", icon: "clock.badge.exclamationmark", detail: failure)
@@ -39,7 +40,7 @@ struct HistoryScreen: View {
                     StudioMessage(title: "没有符合条件的记录", icon: "clock",
                                   detail: "生成任务和成片会出现在这里。")
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 12)], spacing: 16) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 12, alignment: .top)], spacing: 16) {
                         ForEach(items) { item in
                             NavigationLink {
                                 HistoryDetailScreen(api: api, historyID: item.id) {
@@ -66,7 +67,6 @@ struct HistoryScreen: View {
         }
         .background(Studio.background.ignoresSafeArea())
         .navigationTitle("生成历史")
-        .searchable(text: $term, prompt: "搜索名称、备注或任务编号")
         .task(id: criteria) {
             if !term.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(250)) }
@@ -99,6 +99,21 @@ struct HistoryScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Studio.muted)
+            TextField("搜索名称、备注或任务编号", text: $term)
+                .submitLabel(.search)
+                .accessibilityLabel("搜索历史任务")
+            if !term.isEmpty {
+                Button("清除搜索", systemImage: "xmark.circle.fill") { term = "" }
+                    .labelStyle(.iconOnly)
+            }
+        }
+        .padding(12)
+        .background(Studio.wash, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var filters: some View {
@@ -135,11 +150,15 @@ struct HistoryScreen: View {
             if let result = item.result {
                 PhotoThumbnail(asset: result, api: api, ratio: 0.79, contentMode: .fit)
             } else {
-                Label(item.state.label, systemImage: item.state.isActive ? "clock" : "exclamationmark.circle")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Studio.accent)
-                    .frame(maxWidth: .infinity, minHeight: 72)
-                    .background(Studio.wash, in: RoundedRectangle(cornerRadius: Studio.radius))
+                RoundedRectangle(cornerRadius: Studio.radius)
+                    .fill(Studio.wash)
+                    .aspectRatio(0.79, contentMode: .fit)
+                    .overlay {
+                        Label(item.state.label, systemImage: item.state.isActive ? "clock" : "exclamationmark.circle")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Studio.accent)
+                            .padding(8)
+                    }
             }
             Text(item.displayName).font(.subheadline.weight(.semibold)).lineLimit(2)
             if let date = item.date {

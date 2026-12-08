@@ -25,3 +25,4 @@ jobs:
         env:
           NEXT_PUBLIC_MEDIA_MCP_DEFAULT: '1'
           NEXT_PUBLIC_WAN_ONLY: '1'
+      - run: node --experimental-strip-types --test tests/test_image_upload.mjs

@@ -1,0 +1,18 @@
+{
+  "id":"LEARN-2026-004",
+  "title":"Keep the workbench submission wait above the synchronous provider read budget",
+  "severity":"high",
+  "symptom":"Long-running image submission can outlast a caller waiting 180 seconds",
+  "root_cause":"Native image read budget becomes 300 seconds while the workbench previously waited only 180 seconds",
+  "escape_path":"No test asserted that the outer caller outwaited native synchronous generation",
+  "fix":"Wait 360 seconds only for submit_image; keep upload and other RPC budgets and no-retry policy unchanged",
+  "recurrence_count":1,
+  "guardrails":[{"type":"regression_test","path":"tests/test_media_preflight.py","ci_check":"HEIC upload regression / upload-and-build","status":"enforced","evidence":"Old 180-second caller fails simulated long response; new 360-second caller submits exactly once and returns image"}],
+  "verification_commands":[{"name":"backend","cwd":".","argv":["python","-m","unittest","discover","-s","tests","-p","test_*.py","-v"],"required":true}],
+  "documentation":["docs/requirements/media-preflight-errors.md","docs/implementation/heic-upload.md"],
+  "skill_promotion":{"status":"not_needed","reason":"Project-specific client/server timeout ordering"},
+  "remaining_risk":"Old uncertain task is not recovered; no new paid generation has been performed",
+  "owner":"try-workbench",
+  "verified_at":"2026-12-08T06:03:25Z",
+  "status":"enforced"
+}

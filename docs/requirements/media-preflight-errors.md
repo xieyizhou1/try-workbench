@@ -28,3 +28,7 @@
 用户任务 mt_7407f623d55a49413d0df2d8451a9b84e9c986d8cb09914f 经现有 query_video 免费查询确认为 SUBMISSION_UNCERTAIN / upstream_transport_error / submit；持久化记录 image_sync、65.11 秒、无上游任务号或结果。不能推断未计费、成功或失败，不能重提以恢复。
 
 最小修复验收：下载前识别 SUBMISSION_UNCERTAIN、SUBMITTING、RESERVED、UNKNOWN，提示提交结果不确定、勿重复提交、先核对供应商任务/账单，并保留媒体任务号；SUBMITTED、PENDING、RUNNING 提示尚未完成、勿重复提交；这些状态即使附带 URL 也不得下载。成功图片继续下载，已失败/额度拒绝处理保持；不得增加收费调用或自动重试。上游通信异常根因与原任务计费/结果仍未知，不把提示修复等同于出图恢复。
+
+## 用户授权延长同步等待
+
+同步图片上游读取等待从65秒延长至300秒，工作台submit_image读取等待从180秒改为360秒，其余RPC和上传超时不变。仍只提交一次，未知结果不重试。媒体服务需求见 /data/projects/media-creation-mcp/docs/requirements/SYNC-IMAGE-TIMEOUT.md。这不恢复旧不确定任务，不承诺后续真实生成必然成功；本轮仅做不收费的测试与运行验证。

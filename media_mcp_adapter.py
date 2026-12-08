@@ -261,7 +261,7 @@ def generate_media_mcp_tryon(files, prompt):
                 "plan_digest": plan_digest,
                 "idempotency_key": submission_key,
                 "confirmed": True,
-            }, read_timeout=180)
+            }, read_timeout=360)
         except (requests.RequestException, MediaMcpError, KeyError, ValueError) as exc:
             raise MediaMcpError(f"Media MCP submission outcome is uncertain. Check the provider before retrying. Request: {submission_key}.") from exc
 

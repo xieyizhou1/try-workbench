@@ -10,7 +10,7 @@ parser.add_argument('--validate-only', action='store_true')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 record = json.loads((root / 'state/learning-registry/LEARN-2026-HEIC-INPUT.json').read_text())
-for filename in ('LEARN-2026-MEDIA-PREFLIGHT.json', 'LEARN-2026-003.json'):
+for filename in ('LEARN-2026-MEDIA-PREFLIGHT.json', 'LEARN-2026-003.json', 'LEARN-2026-004.json'):
     media_record = json.loads((root / 'state/learning-registry' / filename).read_text())
     if media_record['status'] != 'enforced' or not media_record['guardrails']:
         raise SystemExit('Media learning guardrail is not enforced')

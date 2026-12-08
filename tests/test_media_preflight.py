@@ -8,6 +8,31 @@ import media_mcp_adapter as adapter
 
 
 class PreflightFailureTests(unittest.TestCase):
+    def test_sync_image_submission_waits_longer_than_provider_without_retry(self):
+        picture = io.BytesIO()
+        Image.new('RGB', (320, 320), 'green').save(picture, 'JPEG')
+        files = [('person.jpg',picture.getvalue()),('shirt.jpg',picture.getvalue())]
+        calls = []
+        class Client:
+            def __init__(self, *args): pass
+            def connect(self): pass
+            def upload_image(self, *args): return 'test_asset'
+            def call_tool(self, name, arguments, **kwargs):
+                calls.append((name,arguments,kwargs))
+                if name == 'prepare_image':
+                    return {'submitted':False,'prompt':'test prompt','model':adapter.MEDIA_MODEL,'plan_digest':'test_digest','warnings':[]}
+                if name == 'submit_image':
+                    if kwargs['read_timeout'] < 300:
+                        raise requests.ReadTimeout('simulated long generation')
+                    return {'id':'mt_test','status':'SUCCEEDED','image_urls':['https://example.test/result.png']}
+                raise AssertionError('unexpected call')
+        with patch.dict('os.environ', {'MEDIA_MCP_URL':'https://example.test/mcp','MEDIA_MCP_TOKEN':'test-only'}):
+            with patch.object(adapter,'MediaMcp',Client), patch.object(adapter,'_open_result',return_value='test_image'):
+                self.assertEqual(adapter.generate_media_mcp_tryon(files,'test prompt'), ['test_image'])
+        self.assertEqual([name for name,_,_ in calls], ['prepare_image','submit_image'])
+        self.assertFalse(calls[0][1]['asynchronous'])
+        self.assertEqual(calls[1][2]['read_timeout'],360)
+
     def test_uncertain_and_pending_results_never_download_or_suggest_resubmission(self):
         for status in ('SUBMISSION_UNCERTAIN', 'SUBMITTING', 'RESERVED', 'UNKNOWN', 'SUBMITTED', 'PENDING', 'RUNNING'):
             with self.subTest(status=status):

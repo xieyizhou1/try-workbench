@@ -1,7 +1,7 @@
 name: HEIC upload regression
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   pull_request:
 jobs:
   upload-and-build:

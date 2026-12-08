@@ -10,6 +10,7 @@ struct FittingScreen: View {
     @State private var personSelection: PhotosPickerItem?
     @State private var garmentSelection: [PhotosPickerItem] = []
     @State private var showPresets = false
+    @State private var personImportError: String?
     @State private var allowGeneration = false
     @State private var confirmSeparate = false
     @State private var importing = false
@@ -79,11 +80,25 @@ struct FittingScreen: View {
         }
         .onChange(of: personSelection) { _, next in
             guard let next else { return }
+            let session = model.sessionID
+            let fromPresets = showPresets
+            importing = true
+            personImportError = nil
             Task {
-                importing = true
                 defer { importing = false; personSelection = nil }
-                do { model.modelPhoto = try await next.loadPhoto() }
-                catch { model.show(error) }
+                do {
+                    let photo = try await next.loadPhoto()
+                    guard session == model.sessionID else { return }
+                    model.modelPhoto = photo
+                    if fromPresets { showPresets = false }
+                } catch {
+                    guard session == model.sessionID else { return }
+                    if fromPresets {
+                        personImportError = error.localizedDescription
+                    } else {
+                        model.show(error)
+                    }
+                }
             }
         }
         .onChange(of: garmentSelection) { _, next in
@@ -100,7 +115,8 @@ struct FittingScreen: View {
             }
         }
         .sheet(isPresented: $showPresets) {
-            PresetsSheet(api: api)
+            PresetsSheet(api: api, selection: $personSelection, importing: importing, importError: personImportError)
+                .interactiveDismissDisabled(importing)
         }
         .sheet(item: $productPhoto) { photo in
             ProductEditor(api: api, current: nil, initialPhoto: photo) { _ in }
@@ -120,6 +136,7 @@ struct FittingScreen: View {
     }
 
     private var personSection: some View {
+        let pickerTitle = model.modelPhoto == nil ? "上传模特图" : "更换模特图"
         let layout = dynamicType.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(spacing: 14))
@@ -130,10 +147,13 @@ struct FittingScreen: View {
                     .frame(maxWidth: dynamicType.isAccessibilitySize ? 225 : 180)
                 VStack(spacing: 8) {
                     PhotosPicker(selection: $personSelection, matching: .images, preferredItemEncoding: .current) {
-                        Label("从相册选", systemImage: "photo.on.rectangle")
+                        Label(pickerTitle, systemImage: "photo.on.rectangle")
                     }
                     .buttonStyle(StudioButton(kind: .secondary))
-                    Button { showPresets = true } label: {
+                    Button {
+                        personImportError = nil
+                        showPresets = true
+                    } label: {
                         Label("预设模特", systemImage: "person")
                     }
                     .buttonStyle(StudioButton(kind: .outline))
@@ -214,6 +234,9 @@ struct FittingScreen: View {
 
 private struct PresetsSheet: View {
     let api: WorkspaceAPI
+    @Binding var selection: PhotosPickerItem?
+    let importing: Bool
+    let importError: String?
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -232,7 +255,7 @@ private struct PresetsSheet: View {
                         Button("重新加载") { Task { await load() } }.padding()
                     }
                 } else if presets.isEmpty {
-                    StudioMessage(title: "还没有预设模特", icon: "person.crop.rectangle", detail: "可返回试穿页，从相册选择真人照片。")
+                    StudioMessage(title: "还没有预设模特", icon: "person.crop.rectangle")
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 12)], spacing: 14) {
                         ForEach(presets) { preset in
@@ -249,16 +272,42 @@ private struct PresetsSheet: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .disabled(model.busy)
+                            .disabled(model.busy || importing)
                         }
                     }
                     .padding(16)
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let importError {
+                        Text(importError)
+                            .font(.footnote)
+                            .foregroundStyle(Studio.accent)
+                    }
+                    PhotosPicker(selection: $selection, matching: .images, preferredItemEncoding: .current) {
+                        if importing {
+                            ProgressView("读取模特照片…")
+                                .tint(Studio.accent)
+                        } else {
+                            Label("从相册上传模特图", systemImage: "photo.on.rectangle")
+                        }
+                    }
+                    .buttonStyle(StudioButton(kind: .secondary))
+                    .disabled(importing || model.busy)
+                }
+                .padding(16)
+                .background(Studio.background)
+            }
             .background(Studio.background)
             .navigationTitle("预设模特")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                        .disabled(importing)
+                }
+            }
             .task { await load() }
         }
     }

@@ -110,7 +110,9 @@ class MediaMcp:
         url = urljoin(self.endpoint, "uploads")
         with self.session.post(
             url, data={"kind": "image"}, files={"file": (filename, image_bytes, mime_type)},
-            timeout=(10, 120), allow_redirects=False,
+            # Requests also uses the connect timeout while sending the body.
+            # Full-resolution phone photos can take longer than 10 seconds.
+            timeout=(60, 120), allow_redirects=False,
         ) as response:
             _check_status(response, "image upload")
             return response.json()["asset_id"]

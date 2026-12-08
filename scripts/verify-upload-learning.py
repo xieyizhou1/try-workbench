@@ -10,6 +10,14 @@ parser.add_argument('--validate-only', action='store_true')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 record = json.loads((root / 'state/learning-registry/LEARN-2026-HEIC-INPUT.json').read_text())
+media_record = json.loads((root / 'state/learning-registry/LEARN-2026-MEDIA-PREFLIGHT.json').read_text())
+if media_record['status'] != 'enforced' or not media_record['guardrails']:
+    raise SystemExit('Media preflight learning guardrail is not enforced')
+for guardrail in media_record['guardrails']:
+    if not (root / guardrail['path']).is_file():
+        raise SystemExit('Missing media guardrail: ' + guardrail['path'])
+if media_record['verification_commands'] != [record['verification_commands'][0]]:
+    raise SystemExit('Media preflight must share the required backend regression command')
 if record['status'] != 'enforced' or not record['guardrails']:
     raise SystemExit('Upload learning guardrail is not enforced')
 for guardrail in record['guardrails']:

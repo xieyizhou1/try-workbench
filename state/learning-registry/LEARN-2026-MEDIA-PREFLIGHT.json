@@ -1,18 +1,18 @@
 {
-  "id": "LEARN-2026-MEDIA-PREFLIGHT",
-  "title": "Preserve safe failure stages without asserting unknown submission outcomes",
+  "id": "LEARN-2026-002",
+  "title": "Budget full-resolution image transmission separately from RPC connection waits",
   "severity": "medium",
   "symptom": "User sees generic English preflight failure after tens of seconds",
-  "root_cause": "Historical transport or response fault remains unknown; broad wrapping demonstrably discarded stage and exception type",
-  "escape_path": "Only initialize/tools-list smoke existed; no stage-safe failure logging",
-  "fix": "Add sanitized Chinese stage diagnostics, timeout classification and a separate untrusted-submission-state guard",
-  "recurrence_count": 1,
+  "root_cause": "Ref c5adb716ddaf failed during a 10.4 MB second upload; reproduced ConnectionError/ProtocolError/TimeoutError while Requests used the 10-second connect timeout for body transmission, despite a 120-second read timeout",
+  "escape_path": "Small image smoke did not exercise slow full-resolution image transmission; generic wrapper initially hid the failing stage",
+  "fix": "Use 60-second connect/send budget only for uploads, preserve 120-second read and 10-second RPC connection budget; retain stage diagnostics and no automatic retries",
+  "recurrence_count": 2,
   "guardrails": [{"type": "regression_test", "path": "tests/test_media_preflight.py", "ci_check": "HEIC upload regression / upload-and-build", "status": "enforced", "evidence": "Simulated connection/upload/prepare failures and untrusted states never call submit_image"}],
   "verification_commands": [{"name": "backend", "cwd": ".", "argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"], "required": true}],
   "documentation": ["docs/requirements/media-preflight-errors.md", "docs/implementation/heic-upload.md"],
   "skill_promotion": {"status": "not_needed", "reason": "Project-specific MCP client contract"},
-  "remaining_risk": "Await user retry with reference identifier; historical failure not reproduced and real generation not accepted",
+  "remaining_risk": "Socket wait is not a total request deadline; earlier generic failures may have other causes; real mobile generation remains unaccepted",
   "owner": "try-workbench",
-  "verified_at": "2026-12-08T05:28:05Z",
-  "status": "draft"
+  "verified_at": "2026-12-08T05:39:55Z",
+  "status": "enforced"
 }

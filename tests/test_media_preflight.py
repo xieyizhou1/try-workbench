@@ -1,6 +1,6 @@
 import io
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 import requests
 from PIL import Image
@@ -8,6 +8,28 @@ import media_mcp_adapter as adapter
 
 
 class PreflightFailureTests(unittest.TestCase):
+    def test_large_upload_has_own_send_budget_without_changing_rpc_or_retrying(self):
+        session = MagicMock()
+        response = session.post.return_value.__enter__.return_value
+        response.status_code = 201
+        response.headers = {}
+        response.json.return_value = {'asset_id': 'large_test_asset'}
+        client = adapter.MediaMcp(session, 'https://example.test/mcp', 'test-only-credential')
+        self.assertEqual(client.upload_image('large.jpg', b'test bytes', 'image/jpeg'), 'large_test_asset')
+        self.assertEqual(session.post.call_args.kwargs['timeout'], (60, 120))
+        self.assertFalse(session.post.call_args.kwargs['allow_redirects'])
+        session.post.assert_called_once()
+        session.post.reset_mock()
+        response.status_code = 200
+        response.json.return_value = {'result': {}}
+        client.rpc('tools/list')
+        self.assertEqual(session.post.call_args.kwargs['timeout'], (10, 30))
+        session.post.reset_mock()
+        session.post.side_effect = requests.ConnectionError('synthetic send timeout')
+        with self.assertRaises(requests.ConnectionError):
+            client.upload_image('large.jpg', b'test bytes', 'image/jpeg')
+        session.post.assert_called_once()
+
     def test_untrusted_submission_state_never_advises_retry(self):
         picture = io.BytesIO()
         Image.new('RGB', (320, 320), 'green').save(picture, format='JPEG')

@@ -1,5 +1,5 @@
 {
-  "id": "LEARN-2026-HEIC-INPUT",
+  "id": "LEARN-2026-001",
   "title": "Image headers are not proof of decodable upload pixels",
   "severity": "medium",
   "symptom": "Header-valid truncated JPEG could pass normalization and catalog validation during HEIC implementation review",

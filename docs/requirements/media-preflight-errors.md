@@ -22,3 +22,9 @@
 参考编号 c5adb716ddaf 对应 upload_2、ConnectionError、10185ms；网关对应约 10.4 MB 上传流 unexpected EOF。使用约 10.2 MB 合成 JPEG 在同一运行环境复现三次 ConnectionError → ProtocolError → TimeoutError，约 10 秒发送超时；小图及部分大图上传成功。Requests 的连接超时同时用于发送请求体，原上传 timeout=(10,120) 中的 120 秒只覆盖读取响应，未覆盖发送大图。
 
 修复边界：只把工作台的素材上传连接/发送超时改为 60 秒，响应读取维持 120 秒；RPC 连接仍为 10 秒。不增加自动上传或收费提交重试，不压缩或改变用户图片，不改媒体服务或 Caddy。验收须覆盖上传超时配置、RPC 隔离、失败不重提，以及同一路径连续三张约 10 MB 图片免费上传与清理；真实出图仍待手机验证。
+
+## 已提交任务状态识别
+
+用户任务 mt_7407f623d55a49413d0df2d8451a9b84e9c986d8cb09914f 经现有 query_video 免费查询确认为 SUBMISSION_UNCERTAIN / upstream_transport_error / submit；持久化记录 image_sync、65.11 秒、无上游任务号或结果。不能推断未计费、成功或失败，不能重提以恢复。
+
+最小修复验收：下载前识别 SUBMISSION_UNCERTAIN、SUBMITTING、RESERVED、UNKNOWN，提示提交结果不确定、勿重复提交、先核对供应商任务/账单，并保留媒体任务号；SUBMITTED、PENDING、RUNNING 提示尚未完成、勿重复提交；这些状态即使附带 URL 也不得下载。成功图片继续下载，已失败/额度拒绝处理保持；不得增加收费调用或自动重试。上游通信异常根因与原任务计费/结果仍未知，不把提示修复等同于出图恢复。

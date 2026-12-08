@@ -1,0 +1,18 @@
+{
+  "id": "LEARN-2026-003",
+  "title": "Handle uncertain paid submission states before interpreting result URLs",
+  "severity": "high",
+  "symptom": "User sees missing image URL although task is SUBMISSION_UNCERTAIN",
+  "root_cause": "Result extraction handled explicit failures but fell through for uncertain or pending task states",
+  "escape_path": "Tests did not cover nonterminal or uncertain submit_image results before URL download",
+  "fix": "Recognize uncertain and pending states before URL extraction; preserve task ID and warn against duplicate submission",
+  "recurrence_count": 1,
+  "guardrails": [{"type":"regression_test","path":"tests/test_media_preflight.py","ci_check":"HEIC upload regression / upload-and-build","status":"enforced","evidence":"Seven uncertain/pending states never download even if a URL is present; success and quota rejection regressions remain covered"}],
+  "verification_commands": [{"name":"backend","cwd":".","argv":["python","-m","unittest","discover","-s","tests","-p","test_*.py","-v"],"required":true}],
+  "documentation": ["docs/requirements/media-preflight-errors.md","docs/implementation/heic-upload.md"],
+  "skill_promotion": {"status":"not_needed","reason":"Project-local media result state handling"},
+  "remaining_risk": "Original upstream transport failure and billing outcome remain unknown; synchronous task has no saved provider task ID and cannot currently be recovered via MCP",
+  "owner": "try-workbench",
+  "verified_at": "2026-12-08T05:50:29Z",
+  "status": "enforced"
+}

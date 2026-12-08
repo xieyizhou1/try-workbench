@@ -127,6 +127,16 @@ def _get_image_url(result):
     status = result.get("status", "")
     task_id = result.get("id") or result.get("task_id")
     reference = f"（任务 {task_id}）" if task_id else ""
+    if status in {'SUBMISSION_UNCERTAIN', 'SUBMITTING', 'RESERVED', 'UNKNOWN'}:
+        raise MediaMcpError(
+            f'媒体服务无法确认生成提交结果，可能已产生费用。请勿重复提交，先核对供应商任务记录和账单。{reference}',
+            status_code=502,
+        )
+    if status in {'SUBMITTED', 'PENDING', 'RUNNING'}:
+        raise MediaMcpError(
+            f'媒体生成任务尚未完成，请勿重复提交，请通过现有任务编号查询进度。{reference}',
+            status_code=502,
+        )
     if status in {"SUBMISSION_REJECTED", "FAILED", "REJECTED", "CANCELED", "CANCELLED"}:
         code = result.get("error", "")
         if code == "Throttling.AllocationQuota":

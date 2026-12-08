@@ -8,6 +8,32 @@ import media_mcp_adapter as adapter
 
 
 class PreflightFailureTests(unittest.TestCase):
+    def test_uncertain_and_pending_results_never_download_or_suggest_resubmission(self):
+        for status in ('SUBMISSION_UNCERTAIN', 'SUBMITTING', 'RESERVED', 'UNKNOWN', 'SUBMITTED', 'PENDING', 'RUNNING'):
+            with self.subTest(status=status):
+                result = {'id': 'mt_test_existing', 'status': status, 'image_urls': ['https://example.test/image.png']}
+                with patch.object(adapter.requests, 'get') as download:
+                    with self.assertRaises(adapter.MediaMcpError) as error:
+                        adapter._open_result(result, 'https://example.test/mcp')
+                download.assert_not_called()
+                message = str(error.exception)
+                self.assertIn('mt_test_existing', message)
+                self.assertIn('请勿重复提交', message)
+                self.assertNotIn('未返回可下载', message)
+                if status in ('SUBMISSION_UNCERTAIN', 'SUBMITTING', 'RESERVED', 'UNKNOWN'):
+                    self.assertIn('无法确认', message)
+                    self.assertIn('账单', message)
+                else:
+                    self.assertIn('尚未完成', message)
+
+    def test_completed_and_rejected_results_preserve_existing_behavior(self):
+        self.assertEqual(adapter._get_image_url({'status':'SUCCEEDED','image_urls':['https://example.test/ok.png']}), 'https://example.test/ok.png')
+        for status in ('FAILED', 'SUBMISSION_REJECTED'):
+            with self.subTest(status=status):
+                with self.assertRaises(adapter.MediaMcpError) as error:
+                    adapter._get_image_url({'status':status,'id':'mt_failed','error':'Throttling.AllocationQuota'})
+                self.assertEqual(error.exception.status_code,429)
+
     def test_large_upload_has_own_send_budget_without_changing_rpc_or_retrying(self):
         session = MagicMock()
         response = session.post.return_value.__enter__.return_value

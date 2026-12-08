@@ -255,7 +255,7 @@ async def generate_mobile_tryon(job_id, references):
             UploadFile(stack.enter_context((ASSETS / reference["asset_id"]).open("rb")), filename=reference["filename"])
             for reference in references
         ]
-        result = await run_tryon(files[0], files[1:], provider=MEDIA_PROVIDER, job_id=job_id)
+        result = await run_tryon(files[0], files[1:], provider=MEDIA_PROVIDER, job_id=job_id, full_length=True)
     return result["history_id"]
 
 
@@ -264,6 +264,7 @@ async def run_tryon(
     garment_images,
     *,
     provider,
+    full_length=False,
     prompt=None,
     resolution="1K",
     aspect_ratio=None,
@@ -410,6 +411,16 @@ async def run_tryon(
                 "realistic lighting, shadows, and fabric draping."
             )
     
+        if full_length:
+            prompt = (
+                "Create a full-length, head-to-toe virtual try-on photograph. Keep the entire person "
+                "in frame, including the top of the head, both legs, and both feet, with visible space "
+                "above the head and below the shoes. Use the provided top, outerwear, bottoms, and "
+                "footwear wherever supplied. If the first reference is cropped, extend the composition "
+                "to show the full figure, preserving the person's identity and visible features.\n\n"
+                + prompt
+            )
+
         # Initialize only the selected provider.
         if provider == MEDIA_PROVIDER:
             result_images = await run_in_threadpool(generate_media_mcp_tryon, media_files, prompt)

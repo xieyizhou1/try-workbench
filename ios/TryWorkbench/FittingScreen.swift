@@ -67,7 +67,7 @@ struct FittingScreen: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button(model.uncertainUpload ? "用同一任务编号重试" : "生成上身图") {
+            Button(model.uncertainUpload ? "用同一任务编号重试" : "生成全身试穿图") {
                 allowGeneration = true
             }
             .buttonStyle(StudioButton())
@@ -131,7 +131,7 @@ struct FittingScreen: View {
             Button("同意并生成") { Task { await model.submit() } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("这次选择的模特照和商品图将经工作台服务器发给万相媒体服务，用于生成上身图。成片及本次使用的图片会加入工作台历史。请只上传你有权使用的图片。")
+            Text("这次选择的模特照和商品图将经工作台服务器发给万相媒体服务，用于生成从头到脚的全身试穿图。成片及本次使用的图片会加入工作台历史。请只上传你有权使用的图片。")
         }
     }
 

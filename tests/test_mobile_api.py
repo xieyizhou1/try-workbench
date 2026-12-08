@@ -114,6 +114,8 @@ class MobileAPITest(unittest.TestCase):
             args = self.fake.call_args.args
             self.assertEqual(len(args[0]), 4)
             self.assertIn("garment", args[1].lower())
+            self.assertIn("head-to-toe", args[1])
+            self.assertIn("both feet", args[1])
 
     def test_consent_is_required_before_enqueuing(self):
         job_id = str(uuid4())

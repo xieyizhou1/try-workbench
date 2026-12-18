@@ -1,9 +1,29 @@
 #!/bin/bash
 set -euo pipefail
-cd "$ACCEPTANCE_RUN_DIR/work"
-git config --global --add safe.directory /data/projects/try-workbench
-git config --global --add safe.directory /data/projects/try-workbench/.git
-git clone --no-hardlinks /data/projects/try-workbench source
-python3 -m venv "$ACCEPTANCE_RUN_DIR/venv"
-"$ACCEPTANCE_RUN_DIR/venv/bin/pip" install --index-url https://mirrors.huaweicloud.com/repository/pypi/simple --timeout 60 --retries 2 Pillow==13.0.0 pillow-heif==1.9.0 requests==2.34.2
-"$ACCEPTANCE_RUN_DIR/venv/bin/python" source/scripts/smoke-heic-live.py 2>&1 | tee "$ACCEPTANCE_REPORT_DIR/heic-live.log"
+inputs=/data/tools/acceptance-inputs/try-workbench
+script=$(realpath -e -- "$0")
+if [[ -z ${ACCEPTANCE_RUN_DIR:-} ]]; then
+    exec /usr/local/bin/nanshuo-acceptance --project try-workbench -- /bin/bash "$script" "$@"
+fi
+[[ $(id -un) == try-workbench-qa && $ACCEPTANCE_RUN_DIR =~ ^/data/acceptance/try-workbench/[0-9]{8}T[0-9]{6}Z-[a-z0-9_]{8}$ ]]
+[[ $PWD == "$ACCEPTANCE_RUN_DIR/work" && $ACCEPTANCE_REPORT_DIR == "$ACCEPTANCE_RUN_DIR/reports" ]]
+[[ $TMPDIR == "$ACCEPTANCE_RUN_DIR/tmp" ]]
+if [[ $# == 1 ]]; then
+    rev=$1
+elif [[ $# == 0 ]]; then
+    rev=$(readlink "$inputs/current")
+else
+    exit 2
+fi
+[[ $rev =~ ^[a-f0-9]{40}$ ]]
+[[ $(stat -c %u "$inputs/$rev") == 0 ]]
+(cd "$inputs/$rev"; sha256sum --check source.sha256)
+[[ $(git get-tar-commit-id < "$inputs/$rev/source.tar") == "$rev" ]]
+mkdir source
+tar --no-same-owner -xf "$inputs/$rev/source.tar" -C source
+cmp "$script" "source/scripts/${script##*/}"
+printf '%s\n' "$rev" > "$ACCEPTANCE_REPORT_DIR/commit"
+printf 'sealed\n' > "$ACCEPTANCE_REPORT_DIR/WORK_DISPOSABLE"
+python3 -m venv --copies "$ACCEPTANCE_RUN_DIR/work/venv"
+"$ACCEPTANCE_RUN_DIR/work/venv/bin/pip" install --index-url https://mirrors.huaweicloud.com/repository/pypi/simple --timeout 60 --retries 2 Pillow==13.0.0 pillow-heif==1.9.0 requests==2.34.2
+"$ACCEPTANCE_RUN_DIR/work/venv/bin/python" source/scripts/smoke-heic-live.py 2>&1 | tee "$ACCEPTANCE_REPORT_DIR/heic-live.log"

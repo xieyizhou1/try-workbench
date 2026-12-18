@@ -27,3 +27,11 @@ printf 'sealed\n' > "$ACCEPTANCE_REPORT_DIR/WORK_DISPOSABLE"
 python3 -m venv --copies "$ACCEPTANCE_RUN_DIR/work/venv"
 "$ACCEPTANCE_RUN_DIR/work/venv/bin/pip" install --index-url https://mirrors.huaweicloud.com/repository/pypi/simple --timeout 60 --retries 2 Pillow==13.0.0 pillow-heif==1.9.0 requests==2.34.2
 "$ACCEPTANCE_RUN_DIR/work/venv/bin/python" source/scripts/smoke-heic-live.py 2>&1 | tee "$ACCEPTANCE_REPORT_DIR/heic-live.log"
+# Preserve public CA bundles as evidence without relaxing the PEM protection.
+site=$("$ACCEPTANCE_RUN_DIR/work/venv/bin/python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+[[ $(realpath -e "$site") == "$ACCEPTANCE_RUN_DIR"/work/venv/lib/python*/site-packages ]]
+for pkg in certifi pip/_vendor/certifi; do
+    ca="$site/$pkg/cacert.pem"
+    [[ -f "$ca" && $(realpath -e "$ca") == "$ca" ]]
+    mv -T -- "$ca" "$ACCEPTANCE_REPORT_DIR/${pkg//\//-}-cacert.pem"
+done
